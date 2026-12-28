@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Política de Segurança
+    url: https://github.com/RafaelMKn/escritorio-ai-native/security/advisories/new
+    about: Use este canal privado para reportar vulnerabilidades ou vazamento de dados.

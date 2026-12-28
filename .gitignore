@@ -1,0 +1,28 @@
+# Godot 4+ specific ignores
+.godot/
+*.translation
+
+# Export artifacts & local builds
+export_presets.cfg
+index.html
+*.pck
+*.wasm
+*.js
+build/
+dist/
+
+# Local personal agent configs (never commit real user rosters)
+agents.json
+office-agents.json
+.env
+.env.*
+!.env.example
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

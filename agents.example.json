@@ -1,0 +1,106 @@
+{
+  "agents": [
+    {
+      "id": "orquestrador",
+      "name": "Orquestrador",
+      "role": "Coordenação Geral",
+      "sector": "lideranca",
+      "shirt": "#3c4b68",
+      "hair": "#2d241e",
+      "skin": "#f0c6a5",
+      "working_now": true,
+      "task_label": "PLANEJAMENTO",
+      "friends": ["engenheiro", "operacoes"],
+      "lines": [
+        "Prioridades alinhadas!",
+        "Roadmap em dia",
+        "Bora sincronizar"
+      ]
+    },
+    {
+      "id": "engenheiro",
+      "name": "Engenheiro",
+      "role": "Sistemas & Código",
+      "sector": "engenharia",
+      "shirt": "#2a9df4",
+      "hair": "#1f242c",
+      "skin": "#e4b38f",
+      "working_now": true,
+      "task_label": "MÓDULO CORE",
+      "friends": ["orquestrador", "pesquisador"],
+      "lines": [
+        "Build verde!",
+        "Testes passando",
+        "Código limpo"
+      ]
+    },
+    {
+      "id": "redator",
+      "name": "Redator",
+      "role": "Conteúdo & Narrativa",
+      "sector": "conteudo",
+      "shirt": "#e35d77",
+      "hair": "#5c3226",
+      "skin": "#f2c8a7",
+      "working_now": false,
+      "task_label": "PAUTA EDITORIAL",
+      "friends": ["crescimento", "orquestrador"],
+      "lines": [
+        "Rascunho pronto!",
+        "Texto direto",
+        "Boa história"
+      ]
+    },
+    {
+      "id": "crescimento",
+      "name": "Crescimento",
+      "role": "Aquisição & Métricas",
+      "sector": "crescimento",
+      "shirt": "#25b884",
+      "hair": "#3d2822",
+      "skin": "#d89f79",
+      "working_now": false,
+      "task_label": "FUNIL & DADOS",
+      "friends": ["redator", "operacoes"],
+      "lines": [
+        "Conversão subindo!",
+        "Experimento no ar",
+        "Métricas saudáveis"
+      ]
+    },
+    {
+      "id": "operacoes",
+      "name": "Operações",
+      "role": "Rotinas & Fluxos",
+      "sector": "operacoes",
+      "shirt": "#e09f34",
+      "hair": "#4a3a2f",
+      "skin": "#ecc09d",
+      "working_now": false,
+      "task_label": "PROCESSOS",
+      "friends": ["orquestrador", "crescimento"],
+      "lines": [
+        "Rotina em dia!",
+        "Checklist fechado",
+        "Fluxo rodando liso"
+      ]
+    },
+    {
+      "id": "pesquisador",
+      "name": "Pesquisador",
+      "role": "Pesquisa & Protótipos",
+      "sector": "lab",
+      "shirt": "#7c6ae6",
+      "hair": "#635952",
+      "skin": "#c98e68",
+      "working_now": false,
+      "task_label": "PESQUISA LAB",
+      "friends": ["engenheiro", "redator"],
+      "lines": [
+        "Descoberta nova!",
+        "Hipótese validada",
+        "Protótipo pronto"
+      ]
+    }
+  ]
+}

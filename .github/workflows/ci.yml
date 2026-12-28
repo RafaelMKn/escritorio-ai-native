@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validar estrutura Godot, JSON e ausência de caminhos locais
+        run: |
+          set -euo pipefail
+          test -f project.godot
+          test -f main.tscn
+          test -f main.gd
+          test -f agents.example.json
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("agents.example.json").read_text(encoding="utf-8"))
+          agents = data["agents"] if isinstance(data, dict) else data
+          assert isinstance(agents, list) and len(agents) > 0, "agents.example.json deve listar ao menos 1 agente de exemplo"
+          valid_sectors = {"lideranca", "engenharia", "conteudo", "crescimento", "operacoes", "lab"}
+          seen = set()
+          for item in agents:
+              aid = item.get("id", "")
+              assert isinstance(aid, str) and aid and aid not in seen, f"id inválido/duplicado: {aid!r}"
+              seen.add(aid)
+              assert isinstance(item.get("name", ""), str) and item["name"].strip(), f"name vazio em {aid}"
+              assert item.get("sector") in valid_sectors, f"sector inválido em {aid}: {item.get('sector')!r}"
+          print(f"agents.example.json OK ({len(agents)} agentes)")
+          PY
+
+          if grep -rnE '(/home/[a-zA-Z0-9._-]+|C:\\Users\\[a-zA-Z0-9._-]+)' project.godot main.tscn main.gd scripts/ agents.example.json docs/; then
+            echo "Erro: caminho local de máquina encontrado em arquivos versionados." >&2
+            exit 1
+          fi
+
+      - name: Validar sintaxe GDScript (gdparse)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/gd-venv"
+          "$RUNNER_TEMP/gd-venv/bin/pip" install --quiet "gdtoolkit==4.5.0"
+          mapfile -t GD_FILES < <(find . -name '*.gd' -not -path './.git/*' | sort)
+          if [[ "${#GD_FILES[@]}" -eq 0 ]]; then
+            echo "Nenhum arquivo .gd encontrado." >&2
+            exit 1
+          fi
+          "$RUNNER_TEMP/gd-venv/bin/gdparse" "${GD_FILES[@]}"
+          echo "gdparse OK (${#GD_FILES[@]} arquivos)"
+
+      - name: ShellCheck nos scripts
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            mapfile -t SH_FILES < <(git diff --name-only --diff-filter=ACMRT "$BASE_SHA" "$HEAD_SHA" -- '*.sh')
+          else
+            mapfile -t SH_FILES < <(find scripts -name '*.sh' 2>/dev/null | sort)
+          fi
+          if [[ "${#SH_FILES[@]}" -gt 0 ]]; then
+            shellcheck "${SH_FILES[@]}"
+          fi

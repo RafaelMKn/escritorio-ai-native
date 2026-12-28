@@ -1,0 +1,88 @@
+name: Segurança
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Instalar Gitleaks verificado (SHA-256)
+        env:
+          GITLEAKS_VERSION: '8.30.0'
+          GITLEAKS_SHA256: '79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e'
+        run: |
+          set -euo pipefail
+          BIN_DIR="$RUNNER_TEMP/sec-bin"
+          mkdir -p "$BIN_DIR"
+          cd "$RUNNER_TEMP"
+          ARCHIVE="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          URL="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${ARCHIVE}"
+          curl --fail --silent --show-error --location --retry 3 --output "$ARCHIVE" "$URL"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$ARCHIVE" | sha256sum --check --strict
+          tar -xzf "$ARCHIVE" -C "$BIN_DIR" gitleaks
+          printf '%s\n' "$BIN_DIR" >> "$GITHUB_PATH"
+
+      - name: Gitleaks no intervalo do PR
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "${BASE_SHA}^{commit}"
+          CONFIG_FILE="$RUNNER_TEMP/base-gitleaks.toml"
+          if git cat-file -e "${BASE_SHA}:.gitleaks.toml" 2>/dev/null; then
+            git show "${BASE_SHA}:.gitleaks.toml" > "$CONFIG_FILE"
+          else
+            printf '[extend]\nuseDefault = true\n' > "$CONFIG_FILE"
+          fi
+          export GITLEAKS_CONFIG_PATH="$CONFIG_FILE"
+          SCRIPT_PATH="$RUNNER_TEMP/base-gitleaks-check.sh"
+          if git cat-file -e "${BASE_SHA}:scripts/ci/gitleaks_check.sh" 2>/dev/null; then
+            git show "${BASE_SHA}:scripts/ci/gitleaks_check.sh" > "$SCRIPT_PATH"
+            bash "$SCRIPT_PATH" "$BASE_SHA" "$HEAD_SHA"
+          else
+            EMPTY_IGNORE="$RUNNER_TEMP/empty.gitleaksignore"
+            : > "$EMPTY_IGNORE"
+            gitleaks git --no-banner --no-color --redact=100 --ignore-gitleaks-allow \
+              --gitleaks-ignore-path "$EMPTY_IGNORE" --config "$CONFIG_FILE" --exit-code 1 \
+              --log-opts="--full-history --diff-merges=first-parent --text --no-textconv --no-ext-diff ${BASE_SHA}..${HEAD_SHA} --" \
+              "$(git rev-parse --absolute-git-dir)"
+          fi
+
+      - name: Gitleaks no push (before..sha)
+        if: ${{ github.event_name == 'push' }}
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/gitleaks_check.sh "$BEFORE_SHA" "$HEAD_SHA"
+
+      - name: Gitleaks no histórico completo (schedule/dispatch)
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/gitleaks_check.sh

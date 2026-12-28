@@ -1,0 +1,28 @@
+name: Reportar bug
+description: Relatar um problema reproduzível no Escritório AI Native
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: O que aconteceu?
+      placeholder: Descreva o comportamento observado e o esperado.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Abrir o projeto no Godot 4
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Versão do Godot e sistema operacional
+      placeholder: Ex.: Godot 4.x, Linux / Windows / macOS
+    validations:
+      required: true

@@ -1,0 +1,19 @@
+name: Sugerir melhoria
+description: Propor uma nova funcionalidade ou melhoria no jogo/integração OpenBot
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema ou oportunidade
+      placeholder: Qual necessidade essa melhoria resolve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Solução proposta
+      placeholder: Descreva como deveria funcionar.
+    validations:
+      required: true

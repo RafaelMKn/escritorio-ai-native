@@ -1,0 +1,65 @@
+name: Governança de PR
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dco:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validar DCO (Signed-off-by correspondente ao autor)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import sys
+
+          base = os.environ["BASE_SHA"]
+          head = os.environ["HEAD_SHA"]
+          commits = subprocess.check_output(
+              ["git", "rev-list", f"{base}..{head}"], text=True
+          ).splitlines()
+
+          failures = []
+          for sha in commits:
+              author_name = subprocess.check_output(
+                  ["git", "show", "-s", "--format=%an", sha], text=True
+              ).strip()
+              author_email = subprocess.check_output(
+                  ["git", "show", "-s", "--format=%ae", sha], text=True
+              ).strip()
+              expected = f"Signed-off-by: {author_name} <{author_email}>"
+              trailers = subprocess.check_output(
+                  ["git", "show", "-s", "--format=%(trailers:key=Signed-off-by)", sha],
+                  text=True,
+              ).splitlines()
+              matched = any(line.strip() == expected for line in trailers)
+              if not matched:
+                  failures.append(f"{sha[:10]}: esperado '{expected}'")
+
+          if failures:
+              print("Falha na verificação DCO:", file=sys.stderr)
+              for f in failures:
+                  print(f"  - {f}", file=sys.stderr)
+              sys.exit(1)
+          print(f"DCO OK ({len(commits)} commits verificados)")
+          PY
