@@ -1,37 +1,46 @@
 # Escritório AI Native
 
-Um escritório 3D isométrico open source em **Godot 4** feito para visualizar e acompanhar seus agentes de IA do **OpenBot** em tempo real.
+Um **gerenciador espacial 3D** open source em **Godot 4** para visualizar, acompanhar e comandar sua equipe de agentes de IA em tempo real — conectado nativamente ao **OpenBot** local e arquitetado com camada de provedores plugável para **LangChain / Agent SDK**.
 
-O projeto nasce **zerado** (sem agentes pessoais embutidos): você baixa o app, conecta o JSON de agentes do seu OpenBot e o escritório monta automaticamente mesas, setores, rotinas, pausas para café e interações da sua equipe.
+O aplicativo nasce **zerado** (sem agentes pessoais embutidos): você baixa, conecta ao seu OpenBot no PC e o escritório renderiza automaticamente seus agentes, setores, estados reais de execução e fila de comandos.
 
 ## Recursos principais
 
-- **Cenário 3D procedural completo**: 7 ambientes (Liderança, Engenharia, Copa & Lounge, Conteúdo, Crescimento, Operações e Pesquisa & Lab), iluminação ACES e câmera isométrica ortográfica com pan, zoom e toque.
-- **Acoplamento nativo ao OpenBot**: carrega agentes dinamicamente via variável de ambiente `OPENBOT_AGENTS_PATH`, `user://agents.json` ou descoberta automática em `~/OpenBot/Shared/office-agents.json`.
-- **Simulação e controles**: velocidade `0x` a `3x`, sino do café (`Espaço`), seleção de agente com ações rápidas (`C` café, `V` visitar colega, `T` trabalhar) e síntese procedural de efeitos sonoros (`SoundFX`).
-- **Zero dependências externas**: 100% GDScript puro, pronto para rodar em Godot 4 (GL Compatibility).
+- **Painel de controle 3D em tempo real**: acompanha os estados reais dos agentes (`working`, `idle`, `waiting`, `error`, `offline`) direto no escritório isométrico, com sincronização periódica e botão manual.
+- **Inspetor e despacho de tarefas**: selecione qualquer agente (no cenário 3D ou na lista lateral) para inspecionar função, setor, atividade atual, logs recentes, focar a câmera e enviar comandos/tarefas.
+- **Arquitetura de Providers plugável**: `AgentProvider` desacopla a interface 3D do runtime — vem com `OpenBotLocalProvider` ativo e `LangChainProvider` preparado para a migração para LangChain / Agent SDK.
+- **Modo Exemplo embutido**: alterne para o **Modo Exemplo** (`agents.example.json`) direto na barra superior para explorar a interface sem precisar configurar nada antes.
 
 ## Como rodar
 
-1. Instale o **Godot 4** (perfil `GL Compatibility`).
-2. Clone o repositório e abra `project.godot` no editor Godot (ou rode via CLI).
-3. Para testar com agentes de exemplo, copie `agents.example.json` para o diretório de dados do usuário (`user://agents.json`) ou aponte a variável de ambiente:
+1. Instale o **Godot 4** (`GL Compatibility`).
+2. Clone o repositório e abra `project.godot` no Godot 4.
+3. Para conectar ao seu OpenBot local, gere ou sincronize `~/OpenBot/Shared/office-agents.json` usando o utilitário incluso:
+
+```bash
+python3 scripts/bridge/openbot_bridge.py init
+python3 scripts/bridge/openbot_bridge.py status
+```
+
+Você também pode apontar qualquer arquivo JSON via variável de ambiente:
 
 ```bash
 export OPENBOT_AGENTS_PATH="$PWD/agents.example.json"
 ```
 
-Para acoplar ao seu OpenBot local, veja o guia completo em [docs/openbot-integration.md](docs/openbot-integration.md).
+Guias completos:
+- Integração com OpenBot: [docs/openbot-integration.md](docs/openbot-integration.md)
+- Arquitetura de Providers (OpenBot -> LangChain/SDK): [docs/provider-architecture.md](docs/provider-architecture.md)
+- Arquitetura do projeto: [docs/architecture.md](docs/architecture.md)
 
 ## Controles
 
-| Ação | Tecla / Controle |
+| Ação | Controle |
 |---|---|
 | Mover câmera | `WASD`, setas ou arrastar com o mouse |
-| Zoom | Scroll do mouse ou `+` / `-` |
-| Sino do café | `Espaço` |
-| Pausar / alternar velocidade | `P`, `F`, `Tab`, `1`, `2`, `3` |
-| Comandos no agente selecionado | `C` (café), `V` (visitar), `T` (trabalhar), `Esc` (limpar seleção) |
+| Zoom | Scroll do mouse ou botões `+` / `-` |
+| Selecionar agente | Clique no agente 3D ou na lista lateral |
+| Focar / limpar seleção | Botão **Focar** no inspetor / `Esc` |
 
 ## Estrutura do projeto
 
@@ -39,33 +48,31 @@ Para acoplar ao seu OpenBot local, veja o guia completo em [docs/openbot-integra
 .
 ├── project.godot               # Configuração principal do Godot 4
 ├── main.tscn                   # Cena raiz
-├── main.gd                     # Loop principal, câmera, entrada e estado do jogo
-├── agents.example.json         # Exemplo genérico de roster para testes
+├── main.gd                     # Orquestrador do gerenciador, câmera e sincronização
+├── agents.example.json         # Roster de exemplo genérico (Modo Exemplo)
 ├── scripts/
+│   ├── providers/              # AgentProvider, OpenBotLocalProvider e LangChainProvider
+│   ├── bridge/                 # Bridge local Python (zero dependências) para OpenBot
 │   ├── office_data.gd          # Setores, slots de mesas, carregamento JSON e pathfinding
-│   ├── agent_actor.gd          # Rig 3D procedural e máquina de estados dos agentes
-│   ├── office_world.gd         # Cenário 3D procedural e efeitos visuais
-│   ├── hud_ui.gd               # HUD, inspetor de agente e badges flutuantes
-│   ├── sound_fx.gd             # Efeitos sonoros sintetizados em WAV
+│   ├── agent_actor.gd          # Avatar 3D procedural orientado a estado real de runtime
+│   ├── office_world.gd         # Cenário 3D procedural e indicadores visuais nas mesas
+│   ├── hud_ui.gd               # Barra de controle, roster lateral, inspetor e comandos
+│   ├── sound_fx.gd             # Feedback sonoro sutil sintetizado em WAV
 │   └── ci/                     # Scripts auxiliares de CI e segurança
-├── art/                        # Ativos visuais adicionais
-├── docs/                       # Arquitetura e guia de integração com OpenBot
-└── .github/                    # Workflows de CI, segurança (Gitleaks), templates e governança
+├── docs/                       # Arquitetura, providers e guia OpenBot
+└── .github/                    # Workflows de CI, segurança (Gitleaks), DCO e templates
 ```
-
-Mais detalhes técnicos em [docs/architecture.md](docs/architecture.md).
 
 ## Qualidade e CI
 
 Todo PR passa automaticamente por:
-
-- **CI (`ci.yml`)**: validação de estrutura Godot, JSON, shellcheck, actionlint e lint de GDScript (`gdlint`).
-- **Segurança (`seguranca.yml`)**: varredura de segredos com Gitleaks fixado por SHA-256 em modo rigoroso.
-- **Governança (`pr-governanca.yml`)**: verificação de assinatura DCO (`Signed-off-by`) correspondente ao autor do commit.
+- **CI (`ci.yml`)**: estrutura Godot, schema de `agents.example.json`, bloqueio de caminhos locais, sintaxe GDScript (`gdparse`), smoke test do bridge Python e `shellcheck`.
+- **Segurança (`seguranca.yml`)**: Gitleaks fixado por SHA-256 em modo rigoroso.
+- **Governança (`pr-governanca.yml`)**: verificação de assinatura DCO (`Signed-off-by`).
 
 ## Como contribuir
 
-Contribuições são bem-vindas! Leia [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir seu primeiro PR.
+Veja [CONTRIBUTING.md](CONTRIBUTING.md) e as [issues abertas](https://github.com/RafaelMKn/escritorio-ai-native/issues).
 
 ## Licença
 

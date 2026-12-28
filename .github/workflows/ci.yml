@@ -69,6 +69,13 @@ jobs:
           "$RUNNER_TEMP/gd-venv/bin/gdparse" "${GD_FILES[@]}"
           echo "gdparse OK (${#GD_FILES[@]} arquivos)"
 
+      - name: Validar ponte local Python (openbot_bridge.py)
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/bridge/openbot_bridge.py
+          OPENBOT_AGENTS_PATH="$PWD/agents.example.json" python3 scripts/bridge/openbot_bridge.py status
+          echo "openbot_bridge OK"
+
       - name: ShellCheck nos scripts
         env:
           EVENT_NAME: ${{ github.event_name }}

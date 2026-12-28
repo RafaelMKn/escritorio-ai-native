@@ -1,71 +1,60 @@
 class_name HudUI
 extends CanvasLayer
 
-signal start_pressed()
-signal restart_pressed()
-signal speed_selected(speed_mult: float)
-signal coffee_bell_pressed()
-signal action_coffee_pressed()
-signal action_visit_pressed()
-signal action_work_pressed()
+signal sync_requested()
+signal demo_mode_toggled(enabled: bool)
+signal command_submitted(agent_id: String, command_text: String)
+signal agent_selected_from_ui(agent_id: String)
+signal focus_agent_requested(agent_id: String)
 signal close_selection_pressed()
-signal agent_badge_clicked(agent_id: String)
 signal zoom_in_pressed()
 signal zoom_out_pressed()
 signal reset_camera_pressed()
 
 const FULL_CARD_POOL_SIZE: int = 10
 const COMPACT_PILL_POOL_SIZE: int = 16
+const TOAST_DURATION_SEC: float = 3.6
 
-# Bright, modern Startup Company palette
-const COLOR_CHARCOAL_BAR: Color = Color(0.149, 0.173, 0.212, 0.94) # #262c36 @ 94%
-const COLOR_CHARCOAL_BORDER: Color = Color(0.243, 0.282, 0.345, 0.90)
-const COLOR_CHARCOAL_BTN: Color = Color(0.212, 0.247, 0.306, 0.96)
-const COLOR_CHARCOAL_BTN_HOVER: Color = Color(0.275, 0.318, 0.388, 0.98)
-const COLOR_CHARCOAL_BTN_PRESSED: Color = Color(0.165, 0.192, 0.239, 0.98)
-const COLOR_CORAL_ACTIVE: Color = Color("#f27449")
-const COLOR_CORAL_HOVER: Color = Color("#f78863")
-const COLOR_CORAL_PRESSED: Color = Color("#d95e36")
+# Operational AI-Native Control Center palette
+const COLOR_CHARCOAL_BAR: Color = Color(0.118, 0.141, 0.180, 0.95)
+const COLOR_CHARCOAL_BORDER: Color = Color(0.220, 0.263, 0.329, 0.92)
+const COLOR_CHARCOAL_BTN: Color = Color(0.184, 0.220, 0.278, 0.96)
+const COLOR_CHARCOAL_BTN_HOVER: Color = Color(0.247, 0.294, 0.369, 0.98)
+const COLOR_CHARCOAL_BTN_PRESSED: Color = Color(0.145, 0.173, 0.220, 0.98)
 
 const COLOR_WHITE_CARD: Color = Color(1.0, 1.0, 1.0, 0.96)
 const COLOR_WHITE_INSPECTOR: Color = Color(1.0, 1.0, 1.0, 0.97)
-const COLOR_WHITE_MODAL: Color = Color(1.0, 1.0, 1.0, 0.98)
-const COLOR_WHITE_HOVER: Color = Color("#f4f7fb")
-const COLOR_WHITE_PRESSED: Color = Color("#e7edf5")
-const COLOR_CARD_BORDER: Color = Color("#d7dde6")
-const COLOR_SUBTLE_DIVIDER: Color = Color("#e6ebf2")
-const COLOR_SOFT_GRAY: Color = Color("#f1f4f8")
-const COLOR_TRACK_BG: Color = Color("#e6ebf2")
+const COLOR_WHITE_HOVER: Color = Color("#f3f6fb")
+const COLOR_WHITE_PRESSED: Color = Color("#e6edf6")
+const COLOR_CARD_BORDER: Color = Color("#d5dde8")
+const COLOR_SUBTLE_DIVIDER: Color = Color("#e5ebf3")
+const COLOR_SOFT_GRAY: Color = Color("#f2f5fa")
 
-const COLOR_TEXT_DARK: Color = Color("#1e2430")
-const COLOR_TEXT_MUTED: Color = Color("#5a6679")
-const COLOR_TEXT_LIGHT: Color = Color("#f5f7fa")
-const COLOR_TEXT_LIGHT_MUTED: Color = Color("#c8d1de")
+const COLOR_TEXT_DARK: Color = Color("#1b2230")
+const COLOR_TEXT_MUTED: Color = Color("#5b687c")
+const COLOR_TEXT_LIGHT: Color = Color("#f4f7fb")
+const COLOR_TEXT_LIGHT_MUTED: Color = Color("#b9c4d4")
 
-const COLOR_GOLD: Color = Color("#f5c142")
-const COLOR_MINT: Color = Color("#4cd289")
-const COLOR_EMERALD: Color = Color("#2fb878")
-const COLOR_EMERALD_HOVER: Color = Color("#3cc987")
-const COLOR_EMERALD_PRESSED: Color = Color("#249c64")
-const COLOR_BLUE: Color = Color("#2a9df4")
-const COLOR_BLUE_HOVER: Color = Color("#45abf7")
-const COLOR_BLUE_PRESSED: Color = Color("#1d83d1")
-const COLOR_AMBER: Color = Color("#e5a12c")
-const COLOR_TERRACOTTA: Color = Color("#e67e38")
-const COLOR_TERRACOTTA_HOVER: Color = Color("#f0904f")
-const COLOR_TERRACOTTA_PRESSED: Color = Color("#cc6824")
-const COLOR_CORAL_WARN: Color = Color("#e85a68")
-const COLOR_SHADOW_LIGHT: Color = Color(0.08, 0.12, 0.20, 0.16)
-const COLOR_SHADOW_DARK: Color = Color(0.04, 0.06, 0.10, 0.28)
+const COLOR_EMERALD: Color = Color("#24b473")
+const COLOR_EMERALD_HOVER: Color = Color("#2ec982")
+const COLOR_EMERALD_PRESSED: Color = Color("#1c955e")
+const COLOR_BLUE: Color = Color("#2a93f0")
+const COLOR_BLUE_HOVER: Color = Color("#45a4f7")
+const COLOR_BLUE_PRESSED: Color = Color("#1c79cc")
+const COLOR_AMBER: Color = Color("#e59d24")
+const COLOR_ERROR: Color = Color("#e04f5f")
+const COLOR_STATUS_IDLE: Color = Color("#6c85a3")
+const COLOR_STATUS_OFFLINE: Color = Color("#485261")
+
+const COLOR_SHADOW_LIGHT: Color = Color(0.07, 0.11, 0.18, 0.15)
+const COLOR_SHADOW_DARK: Color = Color(0.03, 0.05, 0.09, 0.30)
 
 var _root: Control
 var _badges_layer: Control
 var _bold_font: FontVariation
-
-var _coffee_glyph: String = ""
 var _center_glyph: String = "○"
 
-# Section 1: Top-Center Dark Charcoal Bar
+# Section 1: Top Control Center Bar
 var _top_bar_margin: MarginContainer
 var _top_bar_panel: PanelContainer
 var _top_bar_style: StyleBoxFlat
@@ -73,103 +62,84 @@ var _top_content_box: BoxContainer
 var _top_left_row: HBoxContainer
 var _top_right_row: HBoxContainer
 var _top_divider: Panel
+var _brand_dot: Panel
+var _brand_title_label: Label
+var _conn_pill: PanelContainer
+var _conn_pill_style: StyleBoxFlat
+var _conn_dot: Panel
+var _conn_dot_style: StyleBoxFlat
+var _conn_label: Label
+var _active_count_label: Label
 var _clock_label: Label
-var _speed_buttons: Array[Button] = []
-var _speed_values: Array[float] = [0.0, 1.0, 2.0, 3.0]
-var _active_speed_idx: int = -1
-var _deliveries_pill: PanelContainer
-var _deliveries_label: Label
-var _mood_pill: PanelContainer
-var _mood_pill_style: StyleBoxFlat
-var _mood_dot: Panel
-var _mood_dot_style: StyleBoxFlat
-var _mood_label: Label
+var _sync_btn: Button
+var _demo_btn: Button
 
-# Section 2: Top-Right Compact White Company Summary Card
-var _company_wrap: MarginContainer
-var _company_vbox: VBoxContainer
-var _top_coffee_btn: Button
-var _company_card: PanelContainer
-var _company_card_style: StyleBoxFlat
-var _company_title_label: Label
-var _company_stat_deliveries: Label
-var _company_stat_mood: Label
-var _company_stat_coffees: Label
-var _company_stat_visits: Label
-var _company_goal_title: Label
-var _company_goal_desc: Label
+# Section 2: Left Collapsible Roster Panel
+var _roster_margin: MarginContainer
+var _roster_panel: PanelContainer
+var _roster_style: StyleBoxFlat
+var _roster_header_label: Label
+var _roster_toggle_btn: Button
+var _roster_scroll: ScrollContainer
+var _roster_list_vbox: VBoxContainer
+var _roster_collapsed: bool = false
+var _last_roster_sig: String = ""
 
-# Section 3: Bottom Center Circular White Action Dock
-var _bottom_dock_margin: MarginContainer
-var _bottom_dock_row: HBoxContainer
-var _dock_coffee_btn: Button
-var _dock_zoom_out_btn: Button
-var _dock_zoom_in_btn: Button
-var _dock_center_btn: Button
+# Section 3: Empty State Banner (non-blocking)
+var _empty_margin: MarginContainer
+var _empty_card: PanelContainer
+var _empty_title_label: Label
+var _empty_desc_label: Label
+var _empty_path_label: Label
+var _empty_demo_btn: Button
 
-# Section 4: Bottom Center White Agent Inspector Card
-var _agent_card_margin: MarginContainer
-var _agent_card: PanelContainer
-var _agent_card_style: StyleBoxFlat
-var _agent_vbox: VBoxContainer
-var _agent_tag_pill: PanelContainer
-var _agent_tag_style: StyleBoxFlat
-var _agent_tag_label: Label
-var _agent_name_label: Label
-var _agent_role_label: Label
-var _agent_close_btn: Button
-var _agent_needs_row: HBoxContainer
-var _agent_actions_row: HBoxContainer
-var _energy_title_label: Label
-var _energy_val_label: Label
-var _energy_bar: ProgressBar
-var _energy_fill_style: StyleBoxFlat
-var _social_title_label: Label
-var _social_val_label: Label
-var _social_bar: ProgressBar
-var _social_fill_style: StyleBoxFlat
-var _focus_title_label: Label
-var _focus_val_label: Label
-var _focus_bar: ProgressBar
-var _focus_fill_style: StyleBoxFlat
-var _btn_coffee: Button
-var _btn_visit: Button
-var _btn_work: Button
+# Section 4: Selected Agent Inspector Card (bottom-right above camera dock)
+var _inspector_margin: MarginContainer
+var _inspector_card: PanelContainer
+var _inspector_style: StyleBoxFlat
+var _inspector_tag_pill: PanelContainer
+var _inspector_tag_style: StyleBoxFlat
+var _inspector_tag_label: Label
+var _inspector_name_label: Label
+var _inspector_role_label: Label
+var _inspector_close_btn: Button
+var _inspector_status_pill: PanelContainer
+var _inspector_status_pill_style: StyleBoxFlat
+var _inspector_status_dot: Panel
+var _inspector_status_dot_style: StyleBoxFlat
+var _inspector_status_label: Label
+var _inspector_meta_label: Label
+var _inspector_task_label: Label
+var _inspector_logs_vbox: VBoxContainer
+var _inspector_cmd_input: LineEdit
+var _inspector_send_btn: Button
+var _inspector_focus_btn: Button
 
-# Section 5: Start & End Overlays
-var _start_overlay: ColorRect
-var _start_card: PanelContainer
-var _start_vbox: VBoxContainer
-var _start_eyebrow_label: Label
-var _start_title_label: Label
-var _start_subtitle_label: Label
-var _start_hint_label: Label
-var _start_button: Button
+# Section 5: Bottom-Right Camera Controls
+var _cam_dock_margin: MarginContainer
+var _cam_dock_row: HBoxContainer
+var _cam_zoom_out_btn: Button
+var _cam_zoom_in_btn: Button
+var _cam_reset_btn: Button
 
-var _end_overlay: ColorRect
-var _end_card: PanelContainer
-var _end_vbox: VBoxContainer
-var _end_badge_panel: PanelContainer
-var _end_badge_label: Label
-var _end_title_label: Label
-var _end_reason_label: Label
-var _end_stats_label: Label
-var _restart_button: Button
+# Section 6: Floating Toast Notification
+var _toast_margin: MarginContainer
+var _toast_panel: PanelContainer
+var _toast_style: StyleBoxFlat
+var _toast_label: Label
+var _toast_timer: float = 0.0
 
-# Pooled floating Startup-Company agent cards & compact name pills
+# Pooled floating 3D agent badges & compact pills
 var _full_cards: Array[Dictionary] = []
 var _full_card_ids: Array[String] = []
 var _compact_pills: Array[Dictionary] = []
 var _compact_pill_ids: Array[String] = []
 
-# Responsive & UI state
-var _is_playing: bool = false
-var _has_selected_agent: bool = false
-var _show_company_card: bool = true
+# UI State
+var _demo_enabled: bool = false
+var _selected_agent_id: String = ""
 var _ui_boost: float = 1.0
 var _badge_scale: float = 1.0
-var _connected_agent_count: int = 0
-var _last_goal: int = OfficeData.GOAL_DELIVERIES
 
 
 func _ready() -> void:
@@ -178,8 +148,6 @@ func _ready() -> void:
 		_bold_font = FontVariation.new()
 		_bold_font.base_font = ThemeDB.fallback_font
 		_bold_font.variation_embolden = 0.42
-		if ThemeDB.fallback_font.has_char(0x2615):
-			_coffee_glyph = "☕ "
 		if ThemeDB.fallback_font.has_char(0x25CE):
 			_center_glyph = "◎"
 
@@ -189,235 +157,243 @@ func _ready() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 
-	# Floating world badges layer sits behind HUD chrome and modals
 	_badges_layer = Control.new()
-	_badges_layer.name = "AgentBadgesLayer"
+	_badges_layer.name = "FloatingAgentBadges"
 	_badges_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_badges_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_badges_layer)
 
 	_build_badge_pools()
-	_build_top_bar()
-	_build_company_summary_card()
-	_build_bottom_dock()
-	_build_agent_inspector_card()
-	_build_start_overlay()
-	_build_end_overlay()
+	_build_control_bar()
+	_build_roster_panel()
+	_build_empty_state_banner()
+	_build_inspector_card()
+	_build_camera_dock()
+	_build_toast()
 
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	_apply_responsive_layout()
-	show_start_screen()
 
 
-func show_start_screen() -> void:
-	_is_playing = false
-	_has_selected_agent = false
-	_start_overlay.visible = true
-	_end_overlay.visible = false
-	_top_bar_margin.visible = false
-	_company_wrap.visible = false
-	_bottom_dock_margin.visible = false
-	_agent_card_margin.visible = false
-	_badges_layer.visible = false
-	_hide_all_badges()
+func _process(delta: float) -> void:
+	if _toast_timer > 0.0:
+		_toast_timer -= delta
+		if _toast_timer <= 0.0:
+			_toast_timer = 0.0
+			_toast_margin.visible = false
 
 
-func show_playing_hud() -> void:
-	_is_playing = true
-	_has_selected_agent = false
-	_start_overlay.visible = false
-	_end_overlay.visible = false
-	_top_bar_margin.visible = true
-	_company_wrap.visible = _show_company_card
-	_bottom_dock_margin.visible = true
-	_agent_card_margin.visible = false
-	_badges_layer.visible = true
-
-
-func show_end_screen(won: bool, deliveries: int, coffees: int, visits: int, reason_text: String) -> void:
-	_is_playing = false
-	_has_selected_agent = false
-	_start_overlay.visible = false
-	_top_bar_margin.visible = false
-	_company_wrap.visible = false
-	_bottom_dock_margin.visible = false
-	_agent_card_margin.visible = false
-	_badges_layer.visible = false
-	_hide_all_badges()
-	_end_overlay.visible = true
-
-	var accent: Color = COLOR_EMERALD if won else COLOR_CORAL_WARN
-	if won:
-		_end_badge_label.text = "EXPEDIENTE FECHADO"
-		_end_title_label.text = "Expediente concluído!"
-	else:
-		_end_badge_label.text = "PAUSA NECESSÁRIA"
-		_end_title_label.text = "Equipe precisou de pausa!"
-
-	_end_badge_label.add_theme_color_override("font_color", accent)
-	_end_badge_panel.add_theme_stylebox_override(
-		"panel",
-		_make_style(
-			Color(accent.r, accent.g, accent.b, 0.14),
-			999,
-			Color(accent.r, accent.g, accent.b, 0.42),
-			1,
-			int(roundf(12.0 * _ui_boost)),
-			int(roundf(4.0 * _ui_boost))
-		)
-	)
-	_end_card.add_theme_stylebox_override(
-		"panel",
-		_make_white_card_style(
-			COLOR_WHITE_MODAL,
-			int(roundf(20.0 * _ui_boost)),
-			Color(accent.r, accent.g, accent.b, 0.55),
-			2,
-			int(roundf(28.0 * _ui_boost)),
-			int(roundf(24.0 * _ui_boost)),
-			22
-		)
-	)
-	_end_reason_label.text = reason_text
-	_end_stats_label.text = "Entregas: %d  ·  Cafés: %d  ·  Visitas: %d" % [deliveries, coffees, visits]
-
-
-func update_top_bar(
-	time_str: String,
-	deliveries: int,
-	goal: int,
-	mood_pct: int,
-	coffees: int,
-	visits: int,
-	speed_mult: float,
-	bell_cooldown: float
+# ==============================================================================
+# PUBLIC API CONTRACT
+# ==============================================================================
+func update_control_bar(
+	connection: Dictionary,
+	active_count: int,
+	total_count: int,
+	clock_str: String,
+	demo_enabled: bool
 ) -> void:
-	if time_str.begins_with("Dia") or time_str.find("·") != -1:
-		_clock_label.text = time_str
-	else:
-		_clock_label.text = "Dia 1 · %s" % time_str
+	_demo_enabled = demo_enabled
 
-	_deliveries_label.text = "Entregas %d/%d" % [deliveries, goal]
+	var connected: bool = bool(connection.get("connected", false))
+	var provider_label: String = str(connection.get("label", connection.get("provider", connection.get("source", "")))).strip_edges()
+	if provider_label.is_empty():
+		if demo_enabled:
+			provider_label = "Modo Exemplo"
+		elif connected:
+			provider_label = "OpenBot Local"
+		else:
+			provider_label = "Desconectado"
 
-	var clamped_mood: int = clampi(mood_pct, 0, 100)
-	_mood_label.text = "Clima %d%%" % clamped_mood
-	var mood_color: Color = COLOR_MINT
-	var mood_text_on_white: Color = COLOR_EMERALD
-	if clamped_mood < 40:
-		mood_color = COLOR_CORAL_WARN
-		mood_text_on_white = COLOR_CORAL_WARN
-	elif clamped_mood < 70:
-		mood_color = COLOR_GOLD
-		mood_text_on_white = COLOR_AMBER
+	var dot_color: Color = COLOR_ERROR
+	if demo_enabled:
+		dot_color = COLOR_BLUE
+	elif connected:
+		dot_color = COLOR_EMERALD
 
-	_mood_label.add_theme_color_override("font_color", mood_color)
-	_mood_dot_style.bg_color = mood_color
-	_mood_pill_style.bg_color = Color(mood_color.r, mood_color.g, mood_color.b, 0.14)
-	_mood_pill_style.border_color = Color(mood_color.r, mood_color.g, mood_color.b, 0.36)
+	_conn_label.text = provider_label
+	_conn_dot_style.bg_color = dot_color
+	_conn_pill_style.bg_color = Color(dot_color.r, dot_color.g, dot_color.b, 0.16)
+	_conn_pill_style.border_color = Color(dot_color.r, dot_color.g, dot_color.b, 0.44)
+	_conn_label.add_theme_color_override("font_color", dot_color.lightened(0.28))
 
-	var next_speed_idx: int = 1
-	if speed_mult <= 0.05:
-		next_speed_idx = 0
-	elif speed_mult < 1.5:
-		next_speed_idx = 1
-	elif speed_mult < 2.5:
-		next_speed_idx = 2
-	else:
-		next_speed_idx = 3
+	_active_count_label.text = "Ativos: %d/%d" % [maxi(0, active_count), maxi(0, total_count)]
+	_clock_label.text = clock_str if not clock_str.strip_edges().is_empty() else "--:--"
 
-	if next_speed_idx != _active_speed_idx:
-		_active_speed_idx = next_speed_idx
-		_refresh_speed_button_styles()
-
-	# Coffee bell button state (both top-right and bottom dock)
-	var bell_cooling: bool = bell_cooldown > 0.05
-	var bell_text: String = "%sCafé geral" % _coffee_glyph
-	if bell_cooling:
-		var secs: int = maxi(1, int(ceilf(bell_cooldown)))
-		bell_text = "Café (%ds)" % secs
-	_top_coffee_btn.text = bell_text
-	_top_coffee_btn.disabled = bell_cooling
-	_dock_coffee_btn.text = bell_text
-	_dock_coffee_btn.disabled = bell_cooling
-
-	# Update top-right company summary card
-	_last_goal = goal
-	_company_stat_deliveries.text = "Entregas %d/%d" % [deliveries, goal]
-	_company_stat_mood.text = "Clima %d%%" % clamped_mood
-	_company_stat_mood.add_theme_color_override("font_color", mood_text_on_white)
-	_company_stat_coffees.text = "Cafés %d" % coffees
-	_company_stat_visits.text = "Visitas %d" % visits
-	_refresh_company_goal_footer()
+	_refresh_demo_button_style()
 
 
-func _refresh_company_goal_footer() -> void:
-	if _company_goal_title == null or _company_goal_desc == null:
+func update_roster(agents: Array[Dictionary], selected_id: String) -> void:
+	_roster_header_label.text = "Agentes (%d)" % agents.size()
+
+	var sig_parts: PackedStringArray = PackedStringArray()
+	sig_parts.append(selected_id)
+	for a: Dictionary in agents:
+		sig_parts.append("%s|%s|%s|%s" % [
+			str(a.get("id", "")),
+			str(a.get("name", "")),
+			str(a.get("status", "idle")),
+			str(a.get("tag", a.get("sector_name", ""))),
+		])
+	var next_sig: String = ";".join(sig_parts)
+	if next_sig == _last_roster_sig:
 		return
-	if _connected_agent_count <= 0:
-		_company_goal_title.text = "Aguardando agentes"
-		_company_goal_desc.text = "Conecte via OpenBot (agents.json)"
-	else:
-		_company_goal_title.text = "Próxima meta"
-		_company_goal_desc.text = "%d entregas no expediente" % _last_goal
+	_last_roster_sig = next_sig
+
+	for child: Node in _roster_list_vbox.get_children():
+		child.queue_free()
+
+	if agents.is_empty():
+		var empty_lbl: Label = _make_label("Nenhum agente conectado", 11, COLOR_TEXT_MUTED, false)
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_roster_list_vbox.add_child(empty_lbl)
+		return
+
+	for a: Dictionary in agents:
+		var aid: String = str(a.get("id", ""))
+		var aname: String = str(a.get("name", "Agente"))
+		var status: String = str(a.get("status", "idle")).strip_edges().to_lower()
+		var sector_tag: String = str(a.get("tag", "")).strip_edges().to_upper()
+		if sector_tag.is_empty():
+			var sname: String = str(a.get("sector_name", "")).strip_edges()
+			sector_tag = sname.left(4).to_upper() if not sname.is_empty() else ""
+
+		var is_sel: bool = (aid != "" and aid == selected_id)
+		var row_btn: Button = _make_button("", 12, false)
+		row_btn.custom_minimum_size = Vector2(0.0, roundf(34.0 * _ui_boost))
+		row_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+		var bg_norm: Color = Color(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b, 0.14) if is_sel else COLOR_SOFT_GRAY
+		var bg_hov: Color = Color(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b, 0.22) if is_sel else COLOR_WHITE_HOVER
+		var bg_pre: Color = Color(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b, 0.28) if is_sel else COLOR_WHITE_PRESSED
+		var border_col: Color = COLOR_BLUE if is_sel else COLOR_SUBTLE_DIVIDER
+		_apply_button_theme(row_btn, bg_norm, bg_hov, bg_pre, COLOR_TEXT_DARK, 8, 8, 5, border_col, false)
+		row_btn.pressed.connect(func() -> void:
+			if aid != "":
+				agent_selected_from_ui.emit(aid)
+		)
+
+		var row_hbox: HBoxContainer = HBoxContainer.new()
+		row_hbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row_hbox.offset_left = 8.0
+		row_hbox.offset_right = -8.0
+		row_hbox.alignment = BoxContainer.ALIGNMENT_BEGIN
+		row_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row_hbox.add_theme_constant_override("separation", 7)
+		row_btn.add_child(row_hbox)
+
+		var dot_wrap: CenterContainer = CenterContainer.new()
+		dot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row_hbox.add_child(dot_wrap)
+
+		var dot: Panel = Panel.new()
+		var dot_sz: float = roundf(8.0 * _ui_boost)
+		dot.custom_minimum_size = Vector2(dot_sz, dot_sz)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.add_theme_stylebox_override("panel", _make_style(_status_color(status), 999, Color.TRANSPARENT, 0, 0, 0))
+		dot_wrap.add_child(dot)
+
+		var name_lbl: Label = _make_label(aname, int(roundf(12.0 * _ui_boost)), COLOR_TEXT_DARK, is_sel)
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.clip_text = true
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row_hbox.add_child(name_lbl)
+
+		if not sector_tag.is_empty():
+			var tag_lbl: Label = _make_label(sector_tag, int(roundf(9.0 * _ui_boost)), COLOR_TEXT_MUTED, true)
+			row_hbox.add_child(tag_lbl)
+
+		_roster_list_vbox.add_child(row_btn)
 
 
 func update_selected_agent(info: Dictionary) -> void:
 	if info.is_empty():
-		_has_selected_agent = false
-		_agent_card_margin.visible = false
-		if _is_playing:
-			_bottom_dock_margin.visible = true
+		_selected_agent_id = ""
+		_inspector_margin.visible = false
 		return
 
-	_has_selected_agent = true
+	var next_id: String = str(info.get("id", ""))
+	var switched_agent: bool = (next_id != _selected_agent_id)
+	_selected_agent_id = next_id
+	if switched_agent and _inspector_cmd_input != null:
+		_inspector_cmd_input.text = ""
+
 	var agent_name: String = str(info.get("name", "Agente"))
 	var role: String = str(info.get("role", ""))
 	var sector_name: String = str(info.get("sector_name", ""))
 	var sector_tag: String = str(info.get("tag", "")).strip_edges().to_upper()
 	if sector_tag.is_empty():
 		sector_tag = sector_name.left(3).to_upper() if not sector_name.is_empty() else "SET"
-	var activity: String = str(info.get("activity", ""))
+	var provider: String = str(info.get("provider", "")).strip_edges()
+	var status: String = str(info.get("status", "idle")).strip_edges().to_lower()
+	var current_task: String = str(info.get("current_task", "")).strip_edges()
+	var last_update: String = str(info.get("last_update", "")).strip_edges()
 	var accent_val: Variant = info.get("accent", COLOR_BLUE)
 	var accent: Color = accent_val as Color if accent_val is Color else COLOR_BLUE
 
-	var raw_energy: float = float(info.get("energy", 0.0))
-	var raw_social: float = float(info.get("social", 0.0))
-	var raw_focus: float = float(info.get("focus", 0.0))
-	var energy_pct: float = clampf(raw_energy, 0.0, 100.0)
-	var social_pct: float = clampf(raw_social, 0.0, 100.0)
-	var focus_pct: float = clampf(raw_focus, 0.0, 100.0)
+	var st_color: Color = _status_color(status)
+	var st_label: String = _status_label(status)
 
-	_agent_tag_style.bg_color = accent
-	_agent_tag_label.text = sector_tag
-	_agent_card_style.border_color = accent
+	_inspector_tag_style.bg_color = accent
+	_inspector_tag_label.text = sector_tag
+	_inspector_style.border_color = accent
 
-	if sector_name.is_empty():
-		_agent_name_label.text = agent_name
+	_inspector_name_label.text = agent_name
+	_inspector_role_label.text = role if not role.is_empty() else sector_name
+
+	_inspector_status_dot_style.bg_color = st_color
+	_inspector_status_pill_style.bg_color = Color(st_color.r, st_color.g, st_color.b, 0.14)
+	_inspector_status_pill_style.border_color = Color(st_color.r, st_color.g, st_color.b, 0.42)
+	_inspector_status_label.text = st_label
+	_inspector_status_label.add_theme_color_override("font_color", st_color.darkened(0.10))
+
+	var meta_parts: PackedStringArray = PackedStringArray()
+	if not sector_name.is_empty():
+		meta_parts.append(sector_name)
+	if not provider.is_empty():
+		meta_parts.append(provider)
+	if not last_update.is_empty():
+		meta_parts.append("Atualizado %s" % last_update)
+	_inspector_meta_label.text = " · ".join(meta_parts)
+
+	_inspector_task_label.text = current_task if not current_task.is_empty() else "Sem tarefa ativa no momento"
+
+	for child: Node in _inspector_logs_vbox.get_children():
+		child.queue_free()
+
+	var logs_val: Variant = info.get("recent_logs", [])
+	var logs_arr: Array = logs_val as Array if logs_val is Array else []
+	if logs_arr.is_empty():
+		var no_log: Label = _make_label("Sem registros recentes.", int(roundf(11.0 * _ui_boost)), COLOR_TEXT_MUTED, false)
+		_inspector_logs_vbox.add_child(no_log)
 	else:
-		_agent_name_label.text = "%s · %s" % [agent_name, sector_name]
+		var max_logs: int = mini(logs_arr.size(), 5)
+		var start_idx: int = maxi(0, logs_arr.size() - max_logs)
+		for i: int in range(start_idx, logs_arr.size()):
+			var entry: Variant = logs_arr[i]
+			var line_text: String = ""
+			if entry is Dictionary:
+				var d: Dictionary = entry as Dictionary
+				var ts: String = str(d.get("time", d.get("timestamp", ""))).strip_edges()
+				var msg: String = str(d.get("text", d.get("message", d.get("command", "")))).strip_edges()
+				line_text = ("[%s] %s" % [ts, msg]) if not ts.is_empty() else msg
+			else:
+				line_text = str(entry).strip_edges()
+			if line_text.is_empty():
+				continue
+			var log_lbl: Label = _make_label("• %s" % line_text, int(roundf(11.0 * _ui_boost)), COLOR_TEXT_DARK, false)
+			log_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_inspector_logs_vbox.add_child(log_lbl)
 
-	if role.is_empty():
-		_agent_role_label.text = activity
-	elif activity.is_empty():
-		_agent_role_label.text = role
-	else:
-		_agent_role_label.text = "%s · %s" % [role, activity]
-
-	_set_need_bar(_energy_bar, _energy_fill_style, _energy_val_label, energy_pct, COLOR_AMBER)
-	_set_need_bar(_social_bar, _social_fill_style, _social_val_label, social_pct, COLOR_BLUE)
-	_set_need_bar(_focus_bar, _focus_fill_style, _focus_val_label, focus_pct, COLOR_EMERALD)
-
-	if _is_playing:
-		_agent_card_margin.visible = true
-		_bottom_dock_margin.visible = false
-	else:
-		_agent_card_margin.visible = false
+	_inspector_margin.visible = true
 
 
 func update_agent_badges(badges: Array[Dictionary]) -> void:
-	_connected_agent_count = badges.size()
-	_refresh_company_goal_footer()
-	if not _is_playing or not _badges_layer.visible:
+	if not _badges_layer.visible:
+		_hide_all_badges()
+		return
+
+	if badges.is_empty():
 		_hide_all_badges()
 		return
 
@@ -431,8 +407,8 @@ func update_agent_badges(badges: Array[Dictionary]) -> void:
 	var sorted: Array[Dictionary] = badges.duplicate()
 	sorted.sort_custom(_compare_badges)
 
-	var full_w: float = roundf(118.0 * _badge_scale)
-	var full_h: float = roundf(45.0 * _badge_scale)
+	var full_w: float = roundf(132.0 * _badge_scale)
+	var full_h: float = roundf(42.0 * _badge_scale)
 	var bubble_reserve_h: float = roundf(22.0 * _badge_scale)
 	var head_gap_full: float = roundf(10.0 * _badge_scale)
 	var head_gap_pill: float = roundf(6.0 * _badge_scale)
@@ -442,7 +418,6 @@ func update_agent_badges(badges: Array[Dictionary]) -> void:
 	var pill_idx: int = 0
 	var deferred: Array[Dictionary] = []
 
-	# Pass 1: Place up to FULL_CARD_POOL_SIZE full white Startup-Company cards
 	for badge: Dictionary in sorted:
 		var screen_pos_val: Variant = badge.get("screen_pos", Vector2(-9999.0, -9999.0))
 		if not (screen_pos_val is Vector2):
@@ -495,17 +470,16 @@ func update_agent_badges(badges: Array[Dictionary]) -> void:
 
 		deferred.append(badge)
 
-	# Pass 2: Place remaining agents as compact white name pills where space allows
 	for badge: Dictionary in deferred:
 		if pill_idx >= COMPACT_PILL_POOL_SIZE:
 			break
 		var screen_pos: Vector2 = badge.get("screen_pos", Vector2(-9999.0, -9999.0)) as Vector2
 		var agent_name: String = str(badge.get("name", "Agente"))
-		var pill_h: float = roundf(21.0 * _badge_scale)
+		var pill_h: float = roundf(22.0 * _badge_scale)
 		var est_w: float = clampf(
 			roundf((28.0 + float(agent_name.length()) * 6.4) * _badge_scale),
-			roundf(62.0 * _badge_scale),
-			roundf(118.0 * _badge_scale)
+			roundf(64.0 * _badge_scale),
+			roundf(124.0 * _badge_scale)
 		)
 		var px: float = clampf(screen_pos.x - est_w * 0.5, 8.0, maxf(8.0, vp_size.x - est_w - 8.0))
 		var py: float = screen_pos.y - pill_h - head_gap_pill
@@ -519,7 +493,6 @@ func update_agent_badges(badges: Array[Dictionary]) -> void:
 		occupied.append(pill_rect.grow(2.0))
 		pill_idx += 1
 
-	# Hide unused pool slots
 	for i: int in range(full_idx, FULL_CARD_POOL_SIZE):
 		var slot_root: Control = _full_cards[i]["root"] as Control
 		slot_root.visible = false
@@ -531,6 +504,45 @@ func update_agent_badges(badges: Array[Dictionary]) -> void:
 		_compact_pill_ids[j] = ""
 
 
+func show_toast(message: String, is_error: bool = false) -> void:
+	if message.strip_edges().is_empty():
+		return
+	_toast_label.text = message
+	if is_error:
+		_toast_style.bg_color = Color(0.28, 0.10, 0.13, 0.96)
+		_toast_style.border_color = COLOR_ERROR
+		_toast_label.add_theme_color_override("font_color", Color("#ffd8dc"))
+	else:
+		_toast_style.bg_color = COLOR_CHARCOAL_BAR
+		_toast_style.border_color = COLOR_EMERALD
+		_toast_label.add_theme_color_override("font_color", COLOR_TEXT_LIGHT)
+	_toast_margin.visible = true
+	_toast_timer = TOAST_DURATION_SEC
+
+
+func set_empty_state_visible(visible: bool, connection: Dictionary) -> void:
+	_empty_margin.visible = visible
+	if not visible:
+		return
+
+	var configured_path: String = str(connection.get("path", "")).strip_edges()
+	var err_msg: String = str(connection.get("error", connection.get("hint", ""))).strip_edges()
+
+	_empty_title_label.text = "Nenhum agente conectado ao Escritório AI Native"
+	if not err_msg.is_empty():
+		_empty_desc_label.text = err_msg
+	else:
+		_empty_desc_label.text = "Conecte seus agentes do OpenBot exportando o arquivo JSON de estado ou ative o Modo Exemplo para explorar o painel agora."
+
+	if not configured_path.is_empty():
+		_empty_path_label.text = "Caminho configurado: %s\nOu defina a variável de ambiente OPENBOT_AGENTS_PATH." % configured_path
+	else:
+		_empty_path_label.text = "Padrão: ~/OpenBot/Shared/office-agents.json\nVariável opcional: OPENBOT_AGENTS_PATH"
+
+
+# ==============================================================================
+# FLOATING BADGE HELPERS
+# ==============================================================================
 func _compare_badges(a: Dictionary, b: Dictionary) -> bool:
 	var a_sel: bool = bool(a.get("is_selected", false))
 	var b_sel: bool = bool(b.get("is_selected", false))
@@ -540,27 +552,25 @@ func _compare_badges(a: Dictionary, b: Dictionary) -> bool:
 	var b_hov: bool = bool(b.get("is_hovered", false))
 	if a_hov != b_hov:
 		return a_hov
-	var a_pri: int = int(a.get("priority", 0))
-	var b_pri: int = int(b.get("priority", 0))
-	if a_pri != b_pri:
+	var a_pri: float = float(a.get("priority", 0.0))
+	var b_pri: float = float(b.get("priority", 0.0))
+	if not is_equal_approx(a_pri, b_pri):
 		return a_pri > b_pri
-	var a_pos: Vector2 = a.get("screen_pos", Vector2.ZERO) as Vector2
-	var b_pos: Vector2 = b.get("screen_pos", Vector2.ZERO) as Vector2
-	if not is_equal_approx(a_pos.y, b_pos.y):
-		return a_pos.y > b_pos.y
 	return str(a.get("id", "")) < str(b.get("id", ""))
 
 
 func _collect_hud_exclusion_rects() -> Array[Rect2]:
 	var rects: Array[Rect2] = []
-	if _top_bar_margin.visible and _top_bar_panel.size.x > 1.0:
+	if _top_bar_panel != null and _top_bar_panel.visible:
 		rects.append(_top_bar_panel.get_global_rect().grow(6.0))
-	if _company_wrap.visible and _company_vbox.size.x > 1.0:
-		rects.append(_company_vbox.get_global_rect().grow(6.0))
-	if _agent_card_margin.visible and _agent_card.size.x > 1.0:
-		rects.append(_agent_card.get_global_rect().grow(6.0))
-	if _bottom_dock_margin.visible and _bottom_dock_row.size.x > 1.0:
-		rects.append(_bottom_dock_row.get_global_rect().grow(6.0))
+	if _roster_panel != null and _roster_margin.visible:
+		rects.append(_roster_panel.get_global_rect().grow(6.0))
+	if _empty_card != null and _empty_margin.visible:
+		rects.append(_empty_card.get_global_rect().grow(6.0))
+	if _inspector_card != null and _inspector_margin.visible:
+		rects.append(_inspector_card.get_global_rect().grow(6.0))
+	if _cam_dock_row != null and _cam_dock_margin.visible:
+		rects.append(_cam_dock_row.get_global_rect().grow(6.0))
 	return rects
 
 
@@ -585,50 +595,58 @@ func _hide_all_badges() -> void:
 func _apply_full_card(idx: int, badge: Dictionary, pos: Vector2, full_w: float, full_h: float) -> float:
 	var slot: Dictionary = _full_cards[idx]
 	var slot_root: Control = slot["root"] as Control
-	var card_panel: PanelContainer = slot["card"] as PanelContainer
+	var card: PanelContainer = slot["card"] as PanelContainer
 	var card_style: StyleBoxFlat = slot["card_style"] as StyleBoxFlat
+	var dot_style: StyleBoxFlat = slot["dot_style"] as StyleBoxFlat
 	var name_lbl: Label = slot["name_lbl"] as Label
 	var tag_style: StyleBoxFlat = slot["tag_style"] as StyleBoxFlat
 	var tag_lbl: Label = slot["tag_lbl"] as Label
-	var energy_style: StyleBoxFlat = slot["energy_style"] as StyleBoxFlat
-	var energy_lbl: Label = slot["energy_lbl"] as Label
 	var status_lbl: Label = slot["status_lbl"] as Label
 	var bubble_panel: PanelContainer = slot["bubble_panel"] as PanelContainer
 	var bubble_style: StyleBoxFlat = slot["bubble_style"] as StyleBoxFlat
 	var bubble_lbl: Label = slot["bubble_lbl"] as Label
-	var popup_panel: PanelContainer = slot["popup_panel"] as PanelContainer
-	var popup_lbl: Label = slot["popup_lbl"] as Label
 
-	var agent_id: String = str(badge.get("id", ""))
-	var agent_name: String = str(badge.get("name", "Agente")).to_upper()
-	var tag: String = str(badge.get("tag", "SET")).to_upper()
+	var aid: String = str(badge.get("id", ""))
+	var agent_name: String = str(badge.get("name", "Agente"))
+	var tag: String = str(badge.get("tag", "SET")).strip_edges().to_upper()
 	var accent_val: Variant = badge.get("accent", COLOR_BLUE)
 	var accent: Color = accent_val as Color if accent_val is Color else COLOR_BLUE
-	var raw_energy: float = float(badge.get("energy", 100.0))
-	var energy_pct: int = clampi(int(roundf(raw_energy)), 0, 100)
-	var status_text: String = str(badge.get("status_text", "")).to_upper()
-	var bubble_text: String = str(badge.get("bubble_text", "")).strip_edges()
-	var bubble_warn: bool = bool(badge.get("bubble_warn", false))
-	var popup_text: String = str(badge.get("popup_text", "")).strip_edges()
+	var status: String = str(badge.get("status", "idle")).strip_edges().to_lower()
+	var status_text: String = str(badge.get("status_text", "")).strip_edges()
+	if status_text.is_empty():
+		status_text = _status_label(status)
 	var is_selected: bool = bool(badge.get("is_selected", false))
 	var is_hovered: bool = bool(badge.get("is_hovered", false))
+	var bubble_text: String = str(badge.get("bubble_text", "")).strip_edges()
+	var bubble_warn: bool = bool(badge.get("bubble_warn", false))
 
-	_full_card_ids[idx] = agent_id
-	slot_root.position = pos
-	slot_root.visible = true
+	var st_col: Color = _status_color(status)
+	_full_card_ids[idx] = aid
+
+	dot_style.bg_color = st_col
+	name_lbl.text = agent_name
+	tag_lbl.text = tag
+	tag_style.bg_color = accent
+	status_lbl.text = status_text
 
 	if is_selected:
-		card_style.border_color = COLOR_BLUE
+		card_style.border_color = accent
 		card_style.border_width_left = 2
 		card_style.border_width_right = 2
 		card_style.border_width_top = 2
 		card_style.border_width_bottom = 2
 	elif is_hovered:
-		card_style.border_color = Color("#74baf5")
+		card_style.border_color = COLOR_BLUE
 		card_style.border_width_left = 2
 		card_style.border_width_right = 2
 		card_style.border_width_top = 2
 		card_style.border_width_bottom = 2
+	elif status == "error":
+		card_style.border_color = COLOR_ERROR
+		card_style.border_width_left = 1
+		card_style.border_width_right = 1
+		card_style.border_width_top = 1
+		card_style.border_width_bottom = 1
 	else:
 		card_style.border_color = COLOR_CARD_BORDER
 		card_style.border_width_left = 1
@@ -636,211 +654,91 @@ func _apply_full_card(idx: int, badge: Dictionary, pos: Vector2, full_w: float, 
 		card_style.border_width_top = 1
 		card_style.border_width_bottom = 1
 
-	name_lbl.text = agent_name
-	tag_style.bg_color = accent
-	tag_lbl.text = tag
-
-	var energy_color: Color = COLOR_EMERALD
-	if energy_pct < 32:
-		energy_color = COLOR_CORAL_WARN
-	elif energy_pct < 60:
-		energy_color = COLOR_AMBER
-	energy_style.bg_color = energy_color
-	energy_lbl.text = "%d%%" % energy_pct
-
-	status_lbl.text = status_text
-
-	card_panel.custom_minimum_size = Vector2(full_w, full_h)
-	var actual_h: float = maxf(full_h, card_panel.get_combined_minimum_size().y)
-	card_panel.size = Vector2(full_w, actual_h)
-
-	var popup_shown: bool = false
-	var popup_rect_local: Rect2 = Rect2()
-	if not popup_text.is_empty():
-		popup_lbl.text = popup_text
-		var p_size: Vector2 = popup_panel.get_combined_minimum_size()
-		popup_panel.size = p_size
-		popup_panel.position = Vector2(
-			roundf(full_w - p_size.x + 6.0 * _badge_scale),
-			roundf(-p_size.y * 0.58)
-		)
-		popup_panel.visible = true
-		popup_shown = true
-		popup_rect_local = Rect2(popup_panel.position, p_size)
-	else:
-		popup_panel.visible = false
+	card.custom_minimum_size = Vector2(full_w, 0.0)
+	card.size = Vector2(full_w, full_h)
+	card.position = Vector2.ZERO
 
 	if not bubble_text.is_empty():
 		bubble_lbl.text = bubble_text
-		bubble_style.bg_color = COLOR_CORAL_WARN if bubble_warn else COLOR_CHARCOAL_BAR
+		if bubble_warn or status == "error":
+			bubble_style.bg_color = Color(1.0, 0.94, 0.94, 0.98)
+			bubble_style.border_color = COLOR_ERROR
+			bubble_lbl.add_theme_color_override("font_color", Color("#9a2433"))
+		elif status == "waiting":
+			bubble_style.bg_color = Color(1.0, 0.97, 0.90, 0.98)
+			bubble_style.border_color = COLOR_AMBER
+			bubble_lbl.add_theme_color_override("font_color", Color("#8a5708"))
+		else:
+			bubble_style.bg_color = Color(1.0, 1.0, 1.0, 0.97)
+			bubble_style.border_color = Color(accent.r, accent.g, accent.b, 0.55)
+			bubble_lbl.add_theme_color_override("font_color", COLOR_TEXT_DARK)
+		bubble_panel.visible = true
 		var b_size: Vector2 = bubble_panel.get_combined_minimum_size()
 		bubble_panel.size = b_size
-		var bx: float = roundf((full_w - b_size.x) * 0.5)
-		var by: float = roundf(-b_size.y - 4.0 * _badge_scale)
-		if popup_shown and Rect2(Vector2(bx, by), b_size).intersects(popup_rect_local):
-			by = roundf(popup_rect_local.position.y - b_size.y - 3.0 * _badge_scale)
-		bubble_panel.position = Vector2(bx, by)
-		bubble_panel.visible = true
+		bubble_panel.position = Vector2((full_w - b_size.x) * 0.5, -b_size.y - roundf(4.0 * _badge_scale))
 	else:
 		bubble_panel.visible = false
 
-	return actual_h
+	slot_root.position = pos
+	slot_root.visible = true
+	return maxf(full_h, card.get_combined_minimum_size().y)
 
 
 func _apply_compact_pill(idx: int, badge: Dictionary, pos: Vector2, pill_w: float, pill_h: float) -> void:
 	var slot: Dictionary = _compact_pills[idx]
-	var pill_panel: PanelContainer = slot["panel"] as PanelContainer
-	var pill_style: StyleBoxFlat = slot["pill_style"] as StyleBoxFlat
+	var panel: PanelContainer = slot["panel"] as PanelContainer
 	var dot_style: StyleBoxFlat = slot["dot_style"] as StyleBoxFlat
 	var name_lbl: Label = slot["name_lbl"] as Label
 
-	var agent_id: String = str(badge.get("id", ""))
+	var aid: String = str(badge.get("id", ""))
 	var agent_name: String = str(badge.get("name", "Agente"))
-	var accent_val: Variant = badge.get("accent", COLOR_BLUE)
-	var accent: Color = accent_val as Color if accent_val is Color else COLOR_BLUE
-	var is_hovered: bool = bool(badge.get("is_hovered", false))
+	var status: String = str(badge.get("status", "idle")).strip_edges().to_lower()
 
-	_compact_pill_ids[idx] = agent_id
-	dot_style.bg_color = accent
+	_compact_pill_ids[idx] = aid
+	dot_style.bg_color = _status_color(status)
 	name_lbl.text = agent_name
-	pill_style.border_color = COLOR_BLUE if is_hovered else COLOR_CARD_BORDER
-
-	pill_panel.custom_minimum_size = Vector2(pill_w, pill_h)
-	pill_panel.size = Vector2(pill_w, pill_h)
-	pill_panel.position = pos
-	pill_panel.visible = true
+	panel.custom_minimum_size = Vector2(pill_w, pill_h)
+	panel.size = Vector2(pill_w, pill_h)
+	panel.position = pos
+	panel.visible = true
 
 
 func _build_badge_pools() -> void:
 	_full_cards.clear()
 	_full_card_ids.clear()
-	_compact_pills.clear()
-	_compact_pill_ids.clear()
-
 	for i: int in range(FULL_CARD_POOL_SIZE):
 		var slot_root: Control = Control.new()
-		slot_root.name = "FullBadge_%d" % i
-		slot_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_root.name = "AgentBadge_%d" % i
 		slot_root.visible = false
+		slot_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_badges_layer.add_child(slot_root)
 
-		var card_style: StyleBoxFlat = _make_white_card_style(COLOR_WHITE_CARD, 9, COLOR_CARD_BORDER, 1, 7, 4, 6)
-		var card_panel: PanelContainer = PanelContainer.new()
-		card_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-		card_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		card_panel.add_theme_stylebox_override("panel", card_style)
-		card_panel.gui_input.connect(_on_full_card_gui_input.bind(i))
-		slot_root.add_child(card_panel)
+		var card: PanelContainer = PanelContainer.new()
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var card_style: StyleBoxFlat = _make_white_card_style(COLOR_WHITE_CARD, 9, COLOR_CARD_BORDER, 1, 7, 5, 8)
+		card.add_theme_stylebox_override("panel", card_style)
+		card.gui_input.connect(_on_full_card_gui_input.bind(i))
+		slot_root.add_child(card)
 
 		var vbox: VBoxContainer = VBoxContainer.new()
 		vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vbox.add_theme_constant_override("separation", 2)
-		card_panel.add_child(vbox)
+		card.add_child(vbox)
 
-		var name_lbl: Label = _make_label("AGENTE", 10, COLOR_TEXT_DARK, true)
-		name_lbl.clip_text = true
-		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		vbox.add_child(name_lbl)
-
-		var pills_row: HBoxContainer = HBoxContainer.new()
-		pills_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pills_row.add_theme_constant_override("separation", 4)
-		vbox.add_child(pills_row)
-
-		var tag_style: StyleBoxFlat = _make_style(COLOR_BLUE, 4, Color.TRANSPARENT, 0, 5, 1)
-		var tag_pill: PanelContainer = PanelContainer.new()
-		tag_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tag_pill.add_theme_stylebox_override("panel", tag_style)
-		pills_row.add_child(tag_pill)
-
-		var tag_lbl: Label = _make_label("TI", 9, Color.WHITE, true)
-		tag_pill.add_child(tag_lbl)
-
-		var energy_style: StyleBoxFlat = _make_style(COLOR_EMERALD, 4, Color.TRANSPARENT, 0, 5, 1)
-		var energy_pill: PanelContainer = PanelContainer.new()
-		energy_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		energy_pill.add_theme_stylebox_override("panel", energy_style)
-		pills_row.add_child(energy_pill)
-
-		var energy_lbl: Label = _make_label("100%", 9, Color.WHITE, true)
-		energy_pill.add_child(energy_lbl)
-
-		var status_lbl: Label = _make_label("TRABALHANDO", 9, COLOR_TEXT_MUTED, true)
-		status_lbl.clip_text = true
-		status_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		vbox.add_child(status_lbl)
-
-		var bubble_style: StyleBoxFlat = _make_style(COLOR_CHARCOAL_BAR, 999, Color.TRANSPARENT, 0, 8, 2)
-		bubble_style.shadow_color = Color(0.04, 0.06, 0.10, 0.22)
-		bubble_style.shadow_size = 4
-		bubble_style.shadow_offset = Vector2(0.0, 2.0)
-		var bubble_panel: PanelContainer = PanelContainer.new()
-		bubble_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bubble_panel.add_theme_stylebox_override("panel", bubble_style)
-		bubble_panel.visible = false
-		slot_root.add_child(bubble_panel)
-
-		var bubble_lbl: Label = _make_label("", 9, Color.WHITE, true)
-		bubble_panel.add_child(bubble_lbl)
-
-		var popup_style: StyleBoxFlat = _make_style(COLOR_EMERALD, 999, Color.WHITE, 1, 7, 2)
-		popup_style.shadow_color = Color(0.04, 0.10, 0.08, 0.24)
-		popup_style.shadow_size = 4
-		popup_style.shadow_offset = Vector2(0.0, 2.0)
-		var popup_panel: PanelContainer = PanelContainer.new()
-		popup_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		popup_panel.add_theme_stylebox_override("panel", popup_style)
-		popup_panel.visible = false
-		slot_root.add_child(popup_panel)
-
-		var popup_lbl: Label = _make_label("", 9, Color.WHITE, true)
-		popup_panel.add_child(popup_lbl)
-
-		_full_cards.append({
-			"root": slot_root,
-			"card": card_panel,
-			"card_style": card_style,
-			"vbox": vbox,
-			"name_lbl": name_lbl,
-			"tag_style": tag_style,
-			"tag_lbl": tag_lbl,
-			"energy_style": energy_style,
-			"energy_lbl": energy_lbl,
-			"status_lbl": status_lbl,
-			"bubble_panel": bubble_panel,
-			"bubble_style": bubble_style,
-			"bubble_lbl": bubble_lbl,
-			"popup_panel": popup_panel,
-			"popup_style": popup_style,
-			"popup_lbl": popup_lbl,
-		})
-		_full_card_ids.append("")
-
-	for j: int in range(COMPACT_PILL_POOL_SIZE):
-		var pill_style: StyleBoxFlat = _make_white_card_style(Color(1.0, 1.0, 1.0, 0.94), 999, COLOR_CARD_BORDER, 1, 7, 2, 4)
-		var pill_panel: PanelContainer = PanelContainer.new()
-		pill_panel.name = "CompactPill_%d" % j
-		pill_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-		pill_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		pill_panel.add_theme_stylebox_override("panel", pill_style)
-		pill_panel.gui_input.connect(_on_compact_pill_gui_input.bind(j))
-		pill_panel.visible = false
-		_badges_layer.add_child(pill_panel)
-
-		var hbox: HBoxContainer = HBoxContainer.new()
-		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hbox.add_theme_constant_override("separation", 5)
-		pill_panel.add_child(hbox)
+		var top_row: HBoxContainer = HBoxContainer.new()
+		top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top_row.add_theme_constant_override("separation", 5)
+		vbox.add_child(top_row)
 
 		var dot_wrap: CenterContainer = CenterContainer.new()
 		dot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hbox.add_child(dot_wrap)
+		top_row.add_child(dot_wrap)
 
-		var dot_style: StyleBoxFlat = _make_style(COLOR_BLUE, 999, Color.TRANSPARENT, 0, 0, 0)
 		var dot: Panel = Panel.new()
 		dot.custom_minimum_size = Vector2(7.0, 7.0)
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var dot_style: StyleBoxFlat = _make_style(COLOR_EMERALD, 999, Color.TRANSPARENT, 0, 0, 0)
 		dot.add_theme_stylebox_override("panel", dot_style)
 		dot_wrap.add_child(dot)
 
@@ -848,11 +746,86 @@ func _build_badge_pools() -> void:
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.clip_text = true
 		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		top_row.add_child(name_lbl)
+
+		var tag_pill: PanelContainer = PanelContainer.new()
+		tag_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var tag_style: StyleBoxFlat = _make_style(COLOR_BLUE, 4, Color.TRANSPARENT, 0, 4, 1)
+		tag_pill.add_theme_stylebox_override("panel", tag_style)
+		top_row.add_child(tag_pill)
+
+		var tag_lbl: Label = _make_label("SET", 8, Color.WHITE, true)
+		tag_pill.add_child(tag_lbl)
+
+		var status_lbl: Label = _make_label("Ocioso", 9, COLOR_TEXT_MUTED, false)
+		status_lbl.clip_text = true
+		status_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		vbox.add_child(status_lbl)
+
+		var bubble_panel: PanelContainer = PanelContainer.new()
+		bubble_panel.visible = false
+		bubble_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bubble_style: StyleBoxFlat = _make_white_card_style(Color(1.0, 1.0, 1.0, 0.97), 8, COLOR_CARD_BORDER, 1, 7, 3, 6)
+		bubble_panel.add_theme_stylebox_override("panel", bubble_style)
+		slot_root.add_child(bubble_panel)
+
+		var bubble_lbl: Label = _make_label("", 9, COLOR_TEXT_DARK, true)
+		bubble_panel.add_child(bubble_lbl)
+
+		_full_cards.append({
+			"root": slot_root,
+			"card": card,
+			"card_style": card_style,
+			"dot": dot,
+			"dot_style": dot_style,
+			"name_lbl": name_lbl,
+			"tag_style": tag_style,
+			"tag_lbl": tag_lbl,
+			"status_lbl": status_lbl,
+			"bubble_panel": bubble_panel,
+			"bubble_style": bubble_style,
+			"bubble_lbl": bubble_lbl,
+		})
+		_full_card_ids.append("")
+
+	_compact_pills.clear()
+	_compact_pill_ids.clear()
+	for j: int in range(COMPACT_PILL_POOL_SIZE):
+		var pill: PanelContainer = PanelContainer.new()
+		pill.name = "AgentCompactPill_%d" % j
+		pill.visible = false
+		pill.mouse_filter = Control.MOUSE_FILTER_STOP
+		pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var p_style: StyleBoxFlat = _make_white_card_style(COLOR_WHITE_CARD, 999, COLOR_CARD_BORDER, 1, 7, 3, 6)
+		pill.add_theme_stylebox_override("panel", p_style)
+		pill.gui_input.connect(_on_compact_pill_gui_input.bind(j))
+		_badges_layer.add_child(pill)
+
+		var hbox: HBoxContainer = HBoxContainer.new()
+		hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		hbox.add_theme_constant_override("separation", 5)
+		pill.add_child(hbox)
+
+		var dot_wrap: CenterContainer = CenterContainer.new()
+		dot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hbox.add_child(dot_wrap)
+
+		var dot: Panel = Panel.new()
+		dot.custom_minimum_size = Vector2(7.0, 7.0)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var dot_style: StyleBoxFlat = _make_style(COLOR_STATUS_IDLE, 999, Color.TRANSPARENT, 0, 0, 0)
+		dot.add_theme_stylebox_override("panel", dot_style)
+		dot_wrap.add_child(dot)
+
+		var name_lbl: Label = _make_label("Agente", 10, COLOR_TEXT_DARK, true)
+		name_lbl.clip_text = true
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		hbox.add_child(name_lbl)
 
 		_compact_pills.append({
-			"panel": pill_panel,
-			"pill_style": pill_style,
+			"panel": pill,
+			"style": p_style,
 			"dot": dot,
 			"dot_style": dot_style,
 			"name_lbl": name_lbl,
@@ -861,21 +834,19 @@ func _build_badge_pools() -> void:
 
 
 func _on_full_card_gui_input(event: InputEvent, idx: int) -> void:
-	if _is_primary_press(event) and idx >= 0 and idx < _full_card_ids.size():
+	if _is_primary_press(event):
 		var aid: String = _full_card_ids[idx]
 		if not aid.is_empty():
-			var card_panel: PanelContainer = _full_cards[idx]["card"] as PanelContainer
-			card_panel.accept_event()
-			agent_badge_clicked.emit(aid)
+			agent_selected_from_ui.emit(aid)
+			get_viewport().set_input_as_handled()
 
 
 func _on_compact_pill_gui_input(event: InputEvent, idx: int) -> void:
-	if _is_primary_press(event) and idx >= 0 and idx < _compact_pill_ids.size():
+	if _is_primary_press(event):
 		var aid: String = _compact_pill_ids[idx]
 		if not aid.is_empty():
-			var pill_panel: PanelContainer = _compact_pills[idx]["panel"] as PanelContainer
-			pill_panel.accept_event()
-			agent_badge_clicked.emit(aid)
+			agent_selected_from_ui.emit(aid)
+			get_viewport().set_input_as_handled()
 
 
 func _is_primary_press(event: InputEvent) -> bool:
@@ -883,430 +854,329 @@ func _is_primary_press(event: InputEvent) -> bool:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		return mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed
 	if event is InputEventScreenTouch:
-		var st: InputEventScreenTouch = event as InputEventScreenTouch
-		return st.pressed
+		var touch: InputEventScreenTouch = event as InputEventScreenTouch
+		return touch.pressed
 	return false
 
 
-func _build_top_bar() -> void:
+# ==============================================================================
+# SECTION 1: TOP CONTROL CENTER BAR
+# ==============================================================================
+func _build_control_bar() -> void:
 	_top_bar_margin = MarginContainer.new()
-	_top_bar_margin.name = "TopBarMargin"
+	_top_bar_margin.name = "ControlBarMargin"
 	_top_bar_margin.anchor_left = 0.0
 	_top_bar_margin.anchor_top = 0.0
 	_top_bar_margin.anchor_right = 1.0
 	_top_bar_margin.anchor_bottom = 0.0
-	_top_bar_margin.offset_left = 0.0
-	_top_bar_margin.offset_top = 0.0
-	_top_bar_margin.offset_right = 0.0
-	_top_bar_margin.offset_bottom = 0.0
 	_top_bar_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_top_bar_margin.add_theme_constant_override("margin_left", 10)
-	_top_bar_margin.add_theme_constant_override("margin_right", 10)
+	_top_bar_margin.add_theme_constant_override("margin_left", 12)
+	_top_bar_margin.add_theme_constant_override("margin_right", 12)
 	_top_bar_margin.add_theme_constant_override("margin_top", 0)
-	_top_bar_margin.add_theme_constant_override("margin_bottom", 0)
 	_root.add_child(_top_bar_margin)
 
 	var center: CenterContainer = CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_bar_margin.add_child(center)
 
-	_top_bar_style = StyleBoxFlat.new()
-	_top_bar_style.bg_color = COLOR_CHARCOAL_BAR
-	_top_bar_style.corner_radius_top_left = 0
-	_top_bar_style.corner_radius_top_right = 0
+	_top_bar_style = _make_style(COLOR_CHARCOAL_BAR, 0, COLOR_CHARCOAL_BORDER, 1, 16, 8)
 	_top_bar_style.corner_radius_bottom_left = 14
 	_top_bar_style.corner_radius_bottom_right = 14
-	_top_bar_style.border_color = COLOR_CHARCOAL_BORDER
-	_top_bar_style.border_width_left = 1
-	_top_bar_style.border_width_right = 1
 	_top_bar_style.border_width_top = 0
-	_top_bar_style.border_width_bottom = 1
-	_top_bar_style.content_margin_left = 16.0
-	_top_bar_style.content_margin_right = 16.0
-	_top_bar_style.content_margin_top = 8.0
-	_top_bar_style.content_margin_bottom = 9.0
 	_top_bar_style.shadow_color = COLOR_SHADOW_DARK
 	_top_bar_style.shadow_size = 12
 	_top_bar_style.shadow_offset = Vector2(0.0, 4.0)
-	_top_bar_style.anti_aliasing = true
 
 	_top_bar_panel = PanelContainer.new()
-	_top_bar_panel.name = "TopCharcoalBar"
+	_top_bar_panel.name = "ControlCenterBar"
 	_top_bar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_top_bar_panel.add_theme_stylebox_override("panel", _top_bar_style)
 	center.add_child(_top_bar_panel)
 
 	_top_content_box = BoxContainer.new()
-	_top_content_box.vertical = false
 	_top_content_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_top_content_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_content_box.add_theme_constant_override("separation", 12)
 	_top_bar_panel.add_child(_top_content_box)
 
-	# Left section: Day & Time + Playback Speed buttons
+	# Left group: Brand + Connection Badge + Active Counter
 	_top_left_row = HBoxContainer.new()
 	_top_left_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_top_left_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_left_row.add_theme_constant_override("separation", 10)
 	_top_content_box.add_child(_top_left_row)
 
-	_clock_label = _make_label("Dia 1 · 09:00", 14, COLOR_TEXT_LIGHT, true)
-	_top_left_row.add_child(_clock_label)
+	var brand_box: HBoxContainer = HBoxContainer.new()
+	brand_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	brand_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	brand_box.add_theme_constant_override("separation", 7)
+	_top_left_row.add_child(brand_box)
 
-	var speed_row: HBoxContainer = HBoxContainer.new()
-	speed_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	speed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	speed_row.add_theme_constant_override("separation", 4)
-	_top_left_row.add_child(speed_row)
+	var bdot_wrap: CenterContainer = CenterContainer.new()
+	bdot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	brand_box.add_child(bdot_wrap)
 
-	var speed_labels: Array[String] = ["||", "1x", "2x", "3x"]
-	_speed_buttons.clear()
-	for i: int in range(speed_labels.size()):
-		var btn: Button = _make_button(speed_labels[i], 12, true)
-		btn.custom_minimum_size = Vector2(34.0, 26.0)
-		var speed_val: float = _speed_values[i]
-		btn.pressed.connect(func() -> void: speed_selected.emit(speed_val))
-		speed_row.add_child(btn)
-		_speed_buttons.append(btn)
+	_brand_dot = Panel.new()
+	_brand_dot.custom_minimum_size = Vector2(9.0, 9.0)
+	_brand_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brand_dot.add_theme_stylebox_override("panel", _make_style(COLOR_EMERALD, 999, Color.TRANSPARENT, 0, 0, 0))
+	bdot_wrap.add_child(_brand_dot)
 
-	# Subtle divider between left & right sections
+	_brand_title_label = _make_label("Escritório AI Native", 14, COLOR_TEXT_LIGHT, true)
+	brand_box.add_child(_brand_title_label)
+
+	_conn_pill = PanelContainer.new()
+	_conn_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_conn_pill_style = _make_style(Color(COLOR_ERROR.r, COLOR_ERROR.g, COLOR_ERROR.b, 0.16), 999, Color(COLOR_ERROR.r, COLOR_ERROR.g, COLOR_ERROR.b, 0.44), 1, 10, 4)
+	_conn_pill.add_theme_stylebox_override("panel", _conn_pill_style)
+	_top_left_row.add_child(_conn_pill)
+
+	var conn_hbox: HBoxContainer = HBoxContainer.new()
+	conn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	conn_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	conn_hbox.add_theme_constant_override("separation", 6)
+	_conn_pill.add_child(conn_hbox)
+
+	var cdot_wrap: CenterContainer = CenterContainer.new()
+	cdot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	conn_hbox.add_child(cdot_wrap)
+
+	_conn_dot = Panel.new()
+	_conn_dot.custom_minimum_size = Vector2(8.0, 8.0)
+	_conn_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_conn_dot_style = _make_style(COLOR_ERROR, 999, Color.TRANSPARENT, 0, 0, 0)
+	_conn_dot.add_theme_stylebox_override("panel", _conn_dot_style)
+	cdot_wrap.add_child(_conn_dot)
+
+	_conn_label = _make_label("Desconectado", 12, COLOR_TEXT_LIGHT, true)
+	conn_hbox.add_child(_conn_label)
+
+	var active_pill: PanelContainer = PanelContainer.new()
+	active_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	active_pill.add_theme_stylebox_override("panel", _make_style(COLOR_CHARCOAL_BTN, 999, COLOR_CHARCOAL_BORDER, 1, 10, 4))
+	_top_left_row.add_child(active_pill)
+
+	_active_count_label = _make_label("Ativos: 0/0", 12, COLOR_TEXT_LIGHT, true)
+	active_pill.add_child(_active_count_label)
+
 	_top_divider = Panel.new()
 	_top_divider.custom_minimum_size = Vector2(1.0, 22.0)
-	_top_divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_top_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_top_divider.add_theme_stylebox_override("panel", _make_style(Color(1.0, 1.0, 1.0, 0.16), 1, Color.TRANSPARENT, 0, 0, 0))
+	_top_divider.add_theme_stylebox_override("panel", _make_style(COLOR_CHARCOAL_BORDER, 0, Color.TRANSPARENT, 0, 0, 0))
 	_top_content_box.add_child(_top_divider)
 
-	# Right section: Deliveries + Team Mood
+	# Right group: Real Clock + Sync + Demo Toggle
 	_top_right_row = HBoxContainer.new()
 	_top_right_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_top_right_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_right_row.add_theme_constant_override("separation", 8)
 	_top_content_box.add_child(_top_right_row)
 
-	_deliveries_pill = PanelContainer.new()
-	_deliveries_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_deliveries_pill.add_theme_stylebox_override(
-		"panel",
-		_make_style(
-			Color(COLOR_GOLD.r, COLOR_GOLD.g, COLOR_GOLD.b, 0.14),
-			999,
-			Color(COLOR_GOLD.r, COLOR_GOLD.g, COLOR_GOLD.b, 0.34),
-			1,
-			10,
-			4
-		)
-	)
-	_top_right_row.add_child(_deliveries_pill)
+	_clock_label = _make_label("--:--", 13, COLOR_TEXT_LIGHT_MUTED, true)
+	_top_right_row.add_child(_clock_label)
 
-	_deliveries_label = _make_label("Entregas 0/%d" % OfficeData.GOAL_DELIVERIES, 13, COLOR_GOLD, true)
-	_deliveries_pill.add_child(_deliveries_label)
+	_sync_btn = _make_button("Sincronizar", 12, true)
+	_apply_button_theme(_sync_btn, COLOR_CHARCOAL_BTN, COLOR_CHARCOAL_BTN_HOVER, COLOR_CHARCOAL_BTN_PRESSED, COLOR_TEXT_LIGHT, 8, 12, 5, COLOR_CHARCOAL_BORDER, false)
+	_sync_btn.pressed.connect(func() -> void: sync_requested.emit())
+	_top_right_row.add_child(_sync_btn)
 
-	_mood_pill_style = _make_style(
-		Color(COLOR_MINT.r, COLOR_MINT.g, COLOR_MINT.b, 0.14),
-		999,
-		Color(COLOR_MINT.r, COLOR_MINT.g, COLOR_MINT.b, 0.36),
-		1,
-		10,
-		4
-	)
-	_mood_pill = PanelContainer.new()
-	_mood_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mood_pill.add_theme_stylebox_override("panel", _mood_pill_style)
-	_top_right_row.add_child(_mood_pill)
-
-	var mood_hbox: HBoxContainer = HBoxContainer.new()
-	mood_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	mood_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mood_hbox.add_theme_constant_override("separation", 6)
-	_mood_pill.add_child(mood_hbox)
-
-	var dot_wrap: CenterContainer = CenterContainer.new()
-	dot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mood_hbox.add_child(dot_wrap)
-
-	_mood_dot_style = _make_style(COLOR_MINT, 999, Color.TRANSPARENT, 0, 0, 0)
-	_mood_dot = Panel.new()
-	_mood_dot.custom_minimum_size = Vector2(8.0, 8.0)
-	_mood_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mood_dot.add_theme_stylebox_override("panel", _mood_dot_style)
-	dot_wrap.add_child(_mood_dot)
-
-	_mood_label = _make_label("Clima 92%", 13, COLOR_MINT, true)
-	mood_hbox.add_child(_mood_label)
-
-	_active_speed_idx = 1
-	_refresh_speed_button_styles()
+	_demo_btn = _make_button("Modo Exemplo", 12, true)
+	_demo_btn.pressed.connect(func() -> void: demo_mode_toggled.emit(not _demo_enabled))
+	_top_right_row.add_child(_demo_btn)
+	_refresh_demo_button_style()
 
 
-func _refresh_speed_button_styles() -> void:
-	var pad_x: int = int(roundf(8.0 * _ui_boost))
-	var pad_y: int = int(roundf(3.0 * _ui_boost))
-	var rad: int = int(roundf(8.0 * _ui_boost))
-	for i: int in range(_speed_buttons.size()):
-		var btn: Button = _speed_buttons[i]
-		if i == _active_speed_idx:
-			_apply_button_theme(
-				btn,
-				COLOR_CORAL_ACTIVE,
-				COLOR_CORAL_HOVER,
-				COLOR_CORAL_PRESSED,
-				Color.WHITE,
-				rad,
-				pad_x,
-				pad_y,
-				Color(1.0, 1.0, 1.0, 0.22)
-			)
-		else:
-			_apply_button_theme(
-				btn,
-				COLOR_CHARCOAL_BTN,
-				COLOR_CHARCOAL_BTN_HOVER,
-				COLOR_CHARCOAL_BTN_PRESSED,
-				COLOR_TEXT_LIGHT_MUTED,
-				rad,
-				pad_x,
-				pad_y,
-				Color(1.0, 1.0, 1.0, 0.08)
-			)
+func _refresh_demo_button_style() -> void:
+	if _demo_btn == null:
+		return
+	var pad_x: int = int(roundf(12.0 * _ui_boost))
+	var pad_y: int = int(roundf(5.0 * _ui_boost))
+	if _demo_enabled:
+		_demo_btn.text = "Modo Exemplo: ON"
+		_apply_button_theme(_demo_btn, COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_BLUE_PRESSED, Color.WHITE, 8, pad_x, pad_y, COLOR_BLUE_HOVER, false)
+	else:
+		_demo_btn.text = "Modo Exemplo"
+		_apply_button_theme(_demo_btn, COLOR_CHARCOAL_BTN, COLOR_CHARCOAL_BTN_HOVER, COLOR_CHARCOAL_BTN_PRESSED, COLOR_TEXT_LIGHT_MUTED, 8, pad_x, pad_y, COLOR_CHARCOAL_BORDER, false)
 
 
-func _build_company_summary_card() -> void:
-	_company_wrap = MarginContainer.new()
-	_company_wrap.name = "CompanySummaryWrap"
-	_company_wrap.anchor_left = 1.0
-	_company_wrap.anchor_top = 0.0
-	_company_wrap.anchor_right = 1.0
-	_company_wrap.anchor_bottom = 0.0
-	_company_wrap.offset_left = 0.0
-	_company_wrap.offset_top = 0.0
-	_company_wrap.offset_right = 0.0
-	_company_wrap.offset_bottom = 0.0
-	_company_wrap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_company_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_company_wrap.add_theme_constant_override("margin_right", 14)
-	_company_wrap.add_theme_constant_override("margin_top", 12)
-	_root.add_child(_company_wrap)
+# ==============================================================================
+# SECTION 2: LEFT COLLAPSIBLE ROSTER PANEL
+# ==============================================================================
+func _build_roster_panel() -> void:
+	_roster_margin = MarginContainer.new()
+	_roster_margin.name = "RosterMargin"
+	_roster_margin.anchor_left = 0.0
+	_roster_margin.anchor_top = 0.0
+	_roster_margin.anchor_right = 0.0
+	_roster_margin.anchor_bottom = 0.0
+	_roster_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_roster_margin.add_theme_constant_override("margin_left", 14)
+	_roster_margin.add_theme_constant_override("margin_top", 62)
+	_root.add_child(_roster_margin)
 
-	_company_vbox = VBoxContainer.new()
-	_company_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_company_vbox.add_theme_constant_override("separation", 8)
-	_company_wrap.add_child(_company_vbox)
+	_roster_style = _make_white_card_style(COLOR_WHITE_CARD, 14, COLOR_CARD_BORDER, 1, 12, 10, 12)
+	_roster_panel = PanelContainer.new()
+	_roster_panel.name = "AgentRosterPanel"
+	_roster_panel.custom_minimum_size = Vector2(220.0, 0.0)
+	_roster_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_roster_panel.add_theme_stylebox_override("panel", _roster_style)
+	_roster_margin.add_child(_roster_panel)
 
-	# White pill Coffee Bell button above the card
-	var btn_align: HBoxContainer = HBoxContainer.new()
-	btn_align.alignment = BoxContainer.ALIGNMENT_END
-	btn_align.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_company_vbox.add_child(btn_align)
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_theme_constant_override("separation", 8)
+	_roster_panel.add_child(vbox)
 
-	_top_coffee_btn = _make_button("%sCafé geral" % _coffee_glyph, 13, true)
-	_top_coffee_btn.custom_minimum_size = Vector2(130.0, 34.0)
-	_apply_white_pill_button(_top_coffee_btn, COLOR_TERRACOTTA, Color("#b84f14"), 999, 14, 6)
-	_top_coffee_btn.pressed.connect(func() -> void: coffee_bell_pressed.emit())
-	btn_align.add_child(_top_coffee_btn)
-
-	# Crisp White Company Summary Card
-	_company_card_style = _make_white_card_style(COLOR_WHITE_CARD, 14, COLOR_CARD_BORDER, 1, 14, 12, 10)
-	_company_card = PanelContainer.new()
-	_company_card.name = "CompanySummaryCard"
-	_company_card.custom_minimum_size = Vector2(218.0, 0.0)
-	_company_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_company_card.add_theme_stylebox_override("panel", _company_card_style)
-	_company_vbox.add_child(_company_card)
-
-	var card_vbox: VBoxContainer = VBoxContainer.new()
-	card_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_vbox.add_theme_constant_override("separation", 8)
-	_company_card.add_child(card_vbox)
-
-	# Header: colored accent dot + bold dark "Escritório AI Native"
 	var header: HBoxContainer = HBoxContainer.new()
-	header.alignment = BoxContainer.ALIGNMENT_BEGIN
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_theme_constant_override("separation", 7)
-	card_vbox.add_child(header)
+	header.add_theme_constant_override("separation", 6)
+	vbox.add_child(header)
 
-	var dot_wrap: CenterContainer = CenterContainer.new()
-	dot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(dot_wrap)
+	_roster_header_label = _make_label("Agentes (0)", 13, COLOR_TEXT_DARK, true)
+	_roster_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_roster_header_label)
 
-	var brand_dot: Panel = Panel.new()
-	brand_dot.custom_minimum_size = Vector2(9.0, 9.0)
-	brand_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	brand_dot.add_theme_stylebox_override("panel", _make_style(COLOR_EMERALD, 999, Color.TRANSPARENT, 0, 0, 0))
-	dot_wrap.add_child(brand_dot)
+	_roster_toggle_btn = _make_button("−", 12, true)
+	_roster_toggle_btn.custom_minimum_size = Vector2(26.0, 24.0)
+	_apply_button_theme(_roster_toggle_btn, COLOR_SOFT_GRAY, COLOR_WHITE_HOVER, COLOR_WHITE_PRESSED, COLOR_TEXT_DARK, 6, 4, 2, COLOR_SUBTLE_DIVIDER, false)
+	_roster_toggle_btn.pressed.connect(_on_roster_toggle_pressed)
+	header.add_child(_roster_toggle_btn)
 
-	_company_title_label = _make_label("Escritório AI Native", 13, COLOR_TEXT_DARK, true)
-	header.add_child(_company_title_label)
+	_roster_scroll = ScrollContainer.new()
+	_roster_scroll.custom_minimum_size = Vector2(196.0, 260.0)
+	_roster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_roster_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	vbox.add_child(_roster_scroll)
 
-	# Compact 2x2 stats grid
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 2
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	card_vbox.add_child(grid)
+	_roster_list_vbox = VBoxContainer.new()
+	_roster_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_roster_list_vbox.add_theme_constant_override("separation", 5)
+	_roster_scroll.add_child(_roster_list_vbox)
 
-	_company_stat_deliveries = _add_company_stat_chip(grid, "Entregas 0/%d" % OfficeData.GOAL_DELIVERIES, COLOR_AMBER)
-	_company_stat_mood = _add_company_stat_chip(grid, "Clima 92%", COLOR_EMERALD)
-	_company_stat_coffees = _add_company_stat_chip(grid, "Cafés 0", COLOR_TEXT_DARK)
-	_company_stat_visits = _add_company_stat_chip(grid, "Visitas 0", COLOR_BLUE)
-
-	# Subtle divider
-	var div: Panel = Panel.new()
-	div.custom_minimum_size = Vector2(0.0, 1.0)
-	div.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	div.add_theme_stylebox_override("panel", _make_style(COLOR_SUBTLE_DIVIDER, 0, Color.TRANSPARENT, 0, 0, 0))
-	card_vbox.add_child(div)
-
-	# Next goal footer
-	var goal_col: VBoxContainer = VBoxContainer.new()
-	goal_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	goal_col.add_theme_constant_override("separation", 1)
-	card_vbox.add_child(goal_col)
-
-	_company_goal_title = _make_label("Aguardando agentes", 10, COLOR_TEXT_MUTED, true)
-	goal_col.add_child(_company_goal_title)
-
-	_company_goal_desc = _make_label("Conecte via OpenBot (agents.json)", 12, COLOR_TEXT_DARK, true)
-	_company_goal_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	goal_col.add_child(_company_goal_desc)
+	var init_lbl: Label = _make_label("Nenhum agente conectado", 11, COLOR_TEXT_MUTED, false)
+	_roster_list_vbox.add_child(init_lbl)
 
 
-func _add_company_stat_chip(parent: GridContainer, initial_text: String, text_color: Color) -> Label:
-	var chip: PanelContainer = PanelContainer.new()
-	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip.add_theme_stylebox_override("panel", _make_style(COLOR_SOFT_GRAY, 8, COLOR_SUBTLE_DIVIDER, 1, 8, 4))
-	parent.add_child(chip)
-
-	var lbl: Label = _make_label(initial_text, 11, text_color, true)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	chip.add_child(lbl)
-	return lbl
+func _on_roster_toggle_pressed() -> void:
+	_roster_collapsed = not _roster_collapsed
+	_roster_scroll.visible = not _roster_collapsed
+	_roster_toggle_btn.text = "+" if _roster_collapsed else "−"
 
 
-func _build_bottom_dock() -> void:
-	_bottom_dock_margin = MarginContainer.new()
-	_bottom_dock_margin.name = "BottomActionDockMargin"
-	_bottom_dock_margin.anchor_left = 0.0
-	_bottom_dock_margin.anchor_top = 1.0
-	_bottom_dock_margin.anchor_right = 1.0
-	_bottom_dock_margin.anchor_bottom = 1.0
-	_bottom_dock_margin.offset_left = 0.0
-	_bottom_dock_margin.offset_top = 0.0
-	_bottom_dock_margin.offset_right = 0.0
-	_bottom_dock_margin.offset_bottom = 0.0
-	_bottom_dock_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_bottom_dock_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bottom_dock_margin.add_theme_constant_override("margin_left", 10)
-	_bottom_dock_margin.add_theme_constant_override("margin_right", 10)
-	_bottom_dock_margin.add_theme_constant_override("margin_bottom", 14)
-	_root.add_child(_bottom_dock_margin)
+# ==============================================================================
+# SECTION 3: NON-BLOCKING EMPTY STATE BANNER
+# ==============================================================================
+func _build_empty_state_banner() -> void:
+	_empty_margin = MarginContainer.new()
+	_empty_margin.name = "EmptyStateBannerMargin"
+	_empty_margin.anchor_left = 0.0
+	_empty_margin.anchor_top = 1.0
+	_empty_margin.anchor_right = 1.0
+	_empty_margin.anchor_bottom = 1.0
+	_empty_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_empty_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_empty_margin.visible = false
+	_empty_margin.add_theme_constant_override("margin_left", 16)
+	_empty_margin.add_theme_constant_override("margin_right", 16)
+	_empty_margin.add_theme_constant_override("margin_bottom", 20)
+	_root.add_child(_empty_margin)
 
 	var center: CenterContainer = CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bottom_dock_margin.add_child(center)
+	_empty_margin.add_child(center)
 
-	_bottom_dock_row = HBoxContainer.new()
-	_bottom_dock_row.name = "BottomActionDock"
-	_bottom_dock_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_bottom_dock_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bottom_dock_row.add_theme_constant_override("separation", 10)
-	center.add_child(_bottom_dock_row)
+	_empty_card = PanelContainer.new()
+	_empty_card.name = "EmptyStateCard"
+	_empty_card.custom_minimum_size = Vector2(460.0, 0.0)
+	_empty_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_empty_card.add_theme_stylebox_override("panel", _make_white_card_style(COLOR_WHITE_INSPECTOR, 16, COLOR_CARD_BORDER, 2, 20, 16, 16))
+	center.add_child(_empty_card)
 
-	_dock_coffee_btn = _make_button("%sCafé geral" % _coffee_glyph, 13, true)
-	_dock_coffee_btn.custom_minimum_size = Vector2(124.0, 40.0)
-	_apply_button_theme(
-		_dock_coffee_btn,
-		COLOR_TERRACOTTA,
-		COLOR_TERRACOTTA_HOVER,
-		COLOR_TERRACOTTA_PRESSED,
-		Color.WHITE,
-		999,
-		16,
-		8,
-		Color(1.0, 1.0, 1.0, 0.35),
-		true
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_theme_constant_override("separation", 8)
+	_empty_card.add_child(vbox)
+
+	_empty_title_label = _make_label("Nenhum agente conectado ao Escritório AI Native", 15, COLOR_TEXT_DARK, true)
+	_empty_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_empty_title_label)
+
+	_empty_desc_label = _make_label(
+		"Conecte seus agentes do OpenBot exportando o arquivo JSON de estado ou ative o Modo Exemplo para explorar o painel agora.",
+		12,
+		COLOR_TEXT_MUTED,
+		false
 	)
-	_dock_coffee_btn.pressed.connect(func() -> void: coffee_bell_pressed.emit())
-	_bottom_dock_row.add_child(_dock_coffee_btn)
+	_empty_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_empty_desc_label)
 
-	_dock_zoom_out_btn = _make_button("−", 18, true)
-	_dock_zoom_out_btn.custom_minimum_size = Vector2(40.0, 40.0)
-	_apply_white_pill_button(_dock_zoom_out_btn, COLOR_CARD_BORDER, COLOR_TEXT_DARK, 999, 0, 0)
-	_dock_zoom_out_btn.pressed.connect(func() -> void: zoom_out_pressed.emit())
-	_bottom_dock_row.add_child(_dock_zoom_out_btn)
+	var path_box: PanelContainer = PanelContainer.new()
+	path_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	path_box.add_theme_stylebox_override("panel", _make_style(COLOR_SOFT_GRAY, 8, COLOR_SUBTLE_DIVIDER, 1, 10, 7))
+	vbox.add_child(path_box)
 
-	_dock_zoom_in_btn = _make_button("+", 18, true)
-	_dock_zoom_in_btn.custom_minimum_size = Vector2(40.0, 40.0)
-	_apply_white_pill_button(_dock_zoom_in_btn, COLOR_CARD_BORDER, COLOR_TEXT_DARK, 999, 0, 0)
-	_dock_zoom_in_btn.pressed.connect(func() -> void: zoom_in_pressed.emit())
-	_bottom_dock_row.add_child(_dock_zoom_in_btn)
+	_empty_path_label = _make_label("Padrão: ~/OpenBot/Shared/office-agents.json\nVariável opcional: OPENBOT_AGENTS_PATH", 11, COLOR_TEXT_DARK, false)
+	_empty_path_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	path_box.add_child(_empty_path_label)
 
-	_dock_center_btn = _make_button("1:1", 13, true)
-	_dock_center_btn.custom_minimum_size = Vector2(46.0, 40.0)
-	_apply_white_pill_button(_dock_center_btn, COLOR_CARD_BORDER, COLOR_TEXT_DARK, 999, 0, 0)
-	_dock_center_btn.pressed.connect(func() -> void: reset_camera_pressed.emit())
-	_bottom_dock_row.add_child(_dock_center_btn)
+	var actions_row: HBoxContainer = HBoxContainer.new()
+	actions_row.alignment = BoxContainer.ALIGNMENT_END
+	actions_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(actions_row)
+
+	_empty_demo_btn = _make_button("Ativar Modo Exemplo", 13, true)
+	_empty_demo_btn.custom_minimum_size = Vector2(184.0, 36.0)
+	_apply_button_theme(_empty_demo_btn, COLOR_EMERALD, COLOR_EMERALD_HOVER, COLOR_EMERALD_PRESSED, Color.WHITE, 10, 16, 7, Color.TRANSPARENT, true)
+	_empty_demo_btn.pressed.connect(func() -> void: demo_mode_toggled.emit(true))
+	actions_row.add_child(_empty_demo_btn)
 
 
-func _build_agent_inspector_card() -> void:
-	_agent_card_margin = MarginContainer.new()
-	_agent_card_margin.name = "AgentInspectorMargin"
-	_agent_card_margin.anchor_left = 0.0
-	_agent_card_margin.anchor_top = 1.0
-	_agent_card_margin.anchor_right = 1.0
-	_agent_card_margin.anchor_bottom = 1.0
-	_agent_card_margin.offset_left = 0.0
-	_agent_card_margin.offset_top = 0.0
-	_agent_card_margin.offset_right = 0.0
-	_agent_card_margin.offset_bottom = 0.0
-	_agent_card_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_agent_card_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_agent_card_margin.add_theme_constant_override("margin_left", 10)
-	_agent_card_margin.add_theme_constant_override("margin_right", 10)
-	_agent_card_margin.add_theme_constant_override("margin_bottom", 14)
-	_root.add_child(_agent_card_margin)
+# ==============================================================================
+# SECTION 4: SELECTED AGENT INSPECTOR CARD (BOTTOM-RIGHT)
+# ==============================================================================
+func _build_inspector_card() -> void:
+	_inspector_margin = MarginContainer.new()
+	_inspector_margin.name = "AgentInspectorMargin"
+	_inspector_margin.anchor_left = 1.0
+	_inspector_margin.anchor_top = 1.0
+	_inspector_margin.anchor_right = 1.0
+	_inspector_margin.anchor_bottom = 1.0
+	_inspector_margin.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_inspector_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_inspector_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspector_margin.visible = false
+	_inspector_margin.add_theme_constant_override("margin_right", 14)
+	_inspector_margin.add_theme_constant_override("margin_bottom", 64)
+	_root.add_child(_inspector_margin)
 
-	var center: CenterContainer = CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_agent_card_margin.add_child(center)
+	_inspector_style = _make_white_card_style(COLOR_WHITE_INSPECTOR, 16, COLOR_BLUE, 2, 16, 14, 16)
+	_inspector_card = PanelContainer.new()
+	_inspector_card.name = "AgentInspectorCard"
+	_inspector_card.custom_minimum_size = Vector2(348.0, 0.0)
+	_inspector_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_inspector_card.add_theme_stylebox_override("panel", _inspector_style)
+	_inspector_margin.add_child(_inspector_card)
 
-	_agent_card_style = _make_white_card_style(COLOR_WHITE_INSPECTOR, 16, COLOR_BLUE, 1, 16, 14, 14)
-	_agent_card_style.border_width_left = 5
-	_agent_card_style.border_width_top = 1
-	_agent_card_style.border_width_right = 1
-	_agent_card_style.border_width_bottom = 1
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_theme_constant_override("separation", 9)
+	_inspector_card.add_child(vbox)
 
-	_agent_card = PanelContainer.new()
-	_agent_card.name = "AgentInspectorCard"
-	_agent_card.custom_minimum_size = Vector2(360.0, 0.0)
-	_agent_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_agent_card.add_theme_stylebox_override("panel", _agent_card_style)
-	center.add_child(_agent_card)
-
-	_agent_vbox = VBoxContainer.new()
-	_agent_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_agent_vbox.add_theme_constant_override("separation", 10)
-	_agent_card.add_child(_agent_vbox)
-
-	# Header: Sector Tag Pill + Bold Dark "Name · Setor" + Subtitle + Round "×" Close
+	# Header: tag + name/role + close
 	var header: HBoxContainer = HBoxContainer.new()
-	header.alignment = BoxContainer.ALIGNMENT_CENTER
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_theme_constant_override("separation", 10)
-	_agent_vbox.add_child(header)
+	header.add_theme_constant_override("separation", 8)
+	vbox.add_child(header)
 
-	_agent_tag_style = _make_style(COLOR_BLUE, 7, Color.TRANSPARENT, 0, 9, 4)
-	_agent_tag_pill = PanelContainer.new()
-	_agent_tag_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_agent_tag_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_agent_tag_pill.add_theme_stylebox_override("panel", _agent_tag_style)
-	header.add_child(_agent_tag_pill)
+	_inspector_tag_pill = PanelContainer.new()
+	_inspector_tag_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspector_tag_style = _make_style(COLOR_BLUE, 7, Color.TRANSPARENT, 0, 8, 4)
+	_inspector_tag_pill.add_theme_stylebox_override("panel", _inspector_tag_style)
+	header.add_child(_inspector_tag_pill)
 
-	_agent_tag_label = _make_label("TI", 11, Color.WHITE, true)
-	_agent_tag_pill.add_child(_agent_tag_label)
+	_inspector_tag_label = _make_label("SET", 10, Color.WHITE, true)
+	_inspector_tag_pill.add_child(_inspector_tag_label)
 
 	var title_col: VBoxContainer = VBoxContainer.new()
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1314,291 +1184,214 @@ func _build_agent_inspector_card() -> void:
 	title_col.add_theme_constant_override("separation", 1)
 	header.add_child(title_col)
 
-	_agent_name_label = _make_label("Agente · Setor", 15, COLOR_TEXT_DARK, true)
-	_agent_name_label.clip_text = true
-	_agent_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title_col.add_child(_agent_name_label)
+	_inspector_name_label = _make_label("Agente", 15, COLOR_TEXT_DARK, true)
+	title_col.add_child(_inspector_name_label)
 
-	_agent_role_label = _make_label("Função · Trabalhando", 12, COLOR_TEXT_MUTED, false)
-	_agent_role_label.clip_text = true
-	_agent_role_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title_col.add_child(_agent_role_label)
+	_inspector_role_label = _make_label("Função", 11, COLOR_TEXT_MUTED, false)
+	title_col.add_child(_inspector_role_label)
 
-	_agent_close_btn = _make_button("×", 16, true)
-	_agent_close_btn.custom_minimum_size = Vector2(30.0, 30.0)
-	_agent_close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_apply_button_theme(
-		_agent_close_btn,
-		COLOR_SOFT_GRAY,
-		Color("#e4eaf2"),
-		Color("#d6dee9"),
-		COLOR_TEXT_DARK,
-		999,
-		0,
-		0,
-		COLOR_CARD_BORDER
+	_inspector_close_btn = _make_button("×", 14, true)
+	_inspector_close_btn.custom_minimum_size = Vector2(28.0, 28.0)
+	_apply_button_theme(_inspector_close_btn, COLOR_SOFT_GRAY, COLOR_WHITE_HOVER, COLOR_WHITE_PRESSED, COLOR_TEXT_MUTED, 999, 4, 2, COLOR_SUBTLE_DIVIDER, false)
+	_inspector_close_btn.pressed.connect(func() -> void: close_selection_pressed.emit())
+	header.add_child(_inspector_close_btn)
+
+	# Status + Metadata row
+	var status_row: HBoxContainer = HBoxContainer.new()
+	status_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(status_row)
+
+	_inspector_status_pill = PanelContainer.new()
+	_inspector_status_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspector_status_pill_style = _make_style(Color(COLOR_EMERALD.r, COLOR_EMERALD.g, COLOR_EMERALD.b, 0.14), 999, COLOR_EMERALD, 1, 9, 3)
+	_inspector_status_pill.add_theme_stylebox_override("panel", _inspector_status_pill_style)
+	status_row.add_child(_inspector_status_pill)
+
+	var st_hbox: HBoxContainer = HBoxContainer.new()
+	st_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	st_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	st_hbox.add_theme_constant_override("separation", 5)
+	_inspector_status_pill.add_child(st_hbox)
+
+	var st_dot_wrap: CenterContainer = CenterContainer.new()
+	st_dot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	st_hbox.add_child(st_dot_wrap)
+
+	_inspector_status_dot = Panel.new()
+	_inspector_status_dot.custom_minimum_size = Vector2(7.0, 7.0)
+	_inspector_status_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspector_status_dot_style = _make_style(COLOR_EMERALD, 999, Color.TRANSPARENT, 0, 0, 0)
+	_inspector_status_dot.add_theme_stylebox_override("panel", _inspector_status_dot_style)
+	st_dot_wrap.add_child(_inspector_status_dot)
+
+	_inspector_status_label = _make_label("Ocioso", 11, COLOR_TEXT_DARK, true)
+	st_hbox.add_child(_inspector_status_label)
+
+	_inspector_meta_label = _make_label("", 11, COLOR_TEXT_MUTED, false)
+	_inspector_meta_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspector_meta_label.clip_text = true
+	_inspector_meta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status_row.add_child(_inspector_meta_label)
+
+	# Current task box
+	var task_box: PanelContainer = PanelContainer.new()
+	task_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	task_box.add_theme_stylebox_override("panel", _make_style(COLOR_SOFT_GRAY, 9, COLOR_SUBTLE_DIVIDER, 1, 10, 7))
+	vbox.add_child(task_box)
+
+	var task_col: VBoxContainer = VBoxContainer.new()
+	task_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	task_col.add_theme_constant_override("separation", 2)
+	task_box.add_child(task_col)
+
+	var task_title: Label = _make_label("TAREFA ATUAL", 9, COLOR_TEXT_MUTED, true)
+	task_col.add_child(task_title)
+
+	_inspector_task_label = _make_label("Sem tarefa ativa no momento", 12, COLOR_TEXT_DARK, false)
+	_inspector_task_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	task_col.add_child(_inspector_task_label)
+
+	# Recent logs section
+	var logs_title: Label = _make_label("LOGS RECENTES", 9, COLOR_TEXT_MUTED, true)
+	vbox.add_child(logs_title)
+
+	var logs_scroll: ScrollContainer = ScrollContainer.new()
+	logs_scroll.custom_minimum_size = Vector2(0.0, 68.0)
+	logs_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	logs_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	vbox.add_child(logs_scroll)
+
+	_inspector_logs_vbox = VBoxContainer.new()
+	_inspector_logs_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspector_logs_vbox.add_theme_constant_override("separation", 3)
+	logs_scroll.add_child(_inspector_logs_vbox)
+
+	# Command input row
+	var cmd_row: HBoxContainer = HBoxContainer.new()
+	cmd_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cmd_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(cmd_row)
+
+	_inspector_cmd_input = LineEdit.new()
+	_inspector_cmd_input.placeholder_text = "Enviar tarefa ou comando..."
+	_inspector_cmd_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspector_cmd_input.custom_minimum_size = Vector2(0.0, 34.0)
+	_inspector_cmd_input.add_theme_font_size_override("font_size", 12)
+	_inspector_cmd_input.add_theme_color_override("font_color", COLOR_TEXT_DARK)
+	_inspector_cmd_input.add_theme_color_override("font_placeholder_color", COLOR_TEXT_MUTED)
+	_inspector_cmd_input.add_theme_stylebox_override("normal", _make_style(COLOR_SOFT_GRAY, 8, COLOR_CARD_BORDER, 1, 10, 6))
+	_inspector_cmd_input.add_theme_stylebox_override("focus", _make_style(Color.WHITE, 8, COLOR_BLUE, 2, 10, 6))
+	_inspector_cmd_input.text_submitted.connect(func(_txt: String) -> void: _submit_command())
+	cmd_row.add_child(_inspector_cmd_input)
+
+	_inspector_send_btn = _make_button("Enviar tarefa", 12, true)
+	_inspector_send_btn.custom_minimum_size = Vector2(106.0, 34.0)
+	_apply_button_theme(_inspector_send_btn, COLOR_EMERALD, COLOR_EMERALD_HOVER, COLOR_EMERALD_PRESSED, Color.WHITE, 8, 12, 6, Color.TRANSPARENT, false)
+	_inspector_send_btn.pressed.connect(_submit_command)
+	cmd_row.add_child(_inspector_send_btn)
+
+	# Footer action: focus camera
+	_inspector_focus_btn = _make_button("Focar câmera", 12, true)
+	_inspector_focus_btn.custom_minimum_size = Vector2(0.0, 32.0)
+	_apply_white_pill_button(_inspector_focus_btn, COLOR_CARD_BORDER, COLOR_TEXT_DARK, 8, 12, 5)
+	_inspector_focus_btn.pressed.connect(func() -> void:
+		if not _selected_agent_id.is_empty():
+			focus_agent_requested.emit(_selected_agent_id)
 	)
-	_agent_close_btn.pressed.connect(func() -> void: close_selection_pressed.emit())
-	header.add_child(_agent_close_btn)
-
-	# Needs Row: Energia, Social, Foco
-	_agent_needs_row = HBoxContainer.new()
-	_agent_needs_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_agent_needs_row.add_theme_constant_override("separation", 10)
-	_agent_vbox.add_child(_agent_needs_row)
-
-	var energy_refs: Dictionary = _create_need_column("Energia")
-	_energy_title_label = energy_refs["title"] as Label
-	_energy_val_label = energy_refs["value"] as Label
-	_energy_bar = energy_refs["bar"] as ProgressBar
-	_energy_fill_style = energy_refs["fill"] as StyleBoxFlat
-	_agent_needs_row.add_child(energy_refs["root"] as Control)
-
-	var social_refs: Dictionary = _create_need_column("Social")
-	_social_title_label = social_refs["title"] as Label
-	_social_val_label = social_refs["value"] as Label
-	_social_bar = social_refs["bar"] as ProgressBar
-	_social_fill_style = social_refs["fill"] as StyleBoxFlat
-	_agent_needs_row.add_child(social_refs["root"] as Control)
-
-	var focus_refs: Dictionary = _create_need_column("Foco")
-	_focus_title_label = focus_refs["title"] as Label
-	_focus_val_label = focus_refs["value"] as Label
-	_focus_bar = focus_refs["bar"] as ProgressBar
-	_focus_fill_style = focus_refs["fill"] as StyleBoxFlat
-	_agent_needs_row.add_child(focus_refs["root"] as Control)
-
-	# Action buttons row
-	_agent_actions_row = HBoxContainer.new()
-	_agent_actions_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_agent_actions_row.add_theme_constant_override("separation", 8)
-	_agent_vbox.add_child(_agent_actions_row)
-
-	_btn_coffee = _make_button("Pausa café", 13, true)
-	_btn_coffee.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_coffee.custom_minimum_size = Vector2(0.0, 34.0)
-	_apply_button_theme(_btn_coffee, COLOR_TERRACOTTA, COLOR_TERRACOTTA_HOVER, COLOR_TERRACOTTA_PRESSED, Color.WHITE, 10, 8, 6)
-	_btn_coffee.pressed.connect(func() -> void: action_coffee_pressed.emit())
-	_agent_actions_row.add_child(_btn_coffee)
-
-	_btn_visit = _make_button("Visitar colega", 13, true)
-	_btn_visit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_visit.custom_minimum_size = Vector2(0.0, 34.0)
-	_apply_button_theme(_btn_visit, COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_BLUE_PRESSED, Color.WHITE, 10, 8, 6)
-	_btn_visit.pressed.connect(func() -> void: action_visit_pressed.emit())
-	_agent_actions_row.add_child(_btn_visit)
-
-	_btn_work = _make_button("Voltar à mesa", 13, true)
-	_btn_work.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_work.custom_minimum_size = Vector2(0.0, 34.0)
-	_apply_button_theme(_btn_work, COLOR_EMERALD, COLOR_EMERALD_HOVER, COLOR_EMERALD_PRESSED, Color.WHITE, 10, 8, 6)
-	_btn_work.pressed.connect(func() -> void: action_work_pressed.emit())
-	_agent_actions_row.add_child(_btn_work)
+	vbox.add_child(_inspector_focus_btn)
 
 
-func _create_need_column(label_text: String) -> Dictionary:
-	var col: VBoxContainer = VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_theme_constant_override("separation", 4)
-
-	var top_row: HBoxContainer = HBoxContainer.new()
-	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(top_row)
-
-	var title_lbl: Label = _make_label(label_text, 11, COLOR_TEXT_MUTED, true)
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_row.add_child(title_lbl)
-
-	var val_lbl: Label = _make_label("100%", 11, COLOR_TEXT_DARK, true)
-	top_row.add_child(val_lbl)
-
-	var fill_style: StyleBoxFlat = _make_style(COLOR_EMERALD, 5, Color.TRANSPARENT, 0, 0, 0)
-	var bar: ProgressBar = ProgressBar.new()
-	bar.min_value = 0.0
-	bar.max_value = 100.0
-	bar.value = 100.0
-	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(0.0, 8.0)
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_theme_stylebox_override("background", _make_style(COLOR_TRACK_BG, 5, COLOR_SUBTLE_DIVIDER, 1, 0, 0))
-	bar.add_theme_stylebox_override("fill", fill_style)
-	col.add_child(bar)
-
-	return {
-		"root": col,
-		"title": title_lbl,
-		"value": val_lbl,
-		"bar": bar,
-		"fill": fill_style,
-	}
+func _submit_command() -> void:
+	if _selected_agent_id.is_empty() or _inspector_cmd_input == null:
+		return
+	var cmd_text: String = _inspector_cmd_input.text.strip_edges()
+	if cmd_text.is_empty():
+		return
+	_inspector_cmd_input.text = ""
+	command_submitted.emit(_selected_agent_id, cmd_text)
 
 
-func _set_need_bar(bar: ProgressBar, fill_style: StyleBoxFlat, val_label: Label, pct: float, healthy_color: Color) -> void:
-	bar.value = pct
-	var int_pct: int = int(roundf(pct))
-	val_label.text = "%d%%" % int_pct
-	var fill_color: Color = healthy_color
-	if pct < 28.0:
-		fill_color = COLOR_CORAL_WARN
-	elif pct < 52.0:
-		fill_color = COLOR_AMBER
-	fill_style.bg_color = fill_color
-	val_label.add_theme_color_override("font_color", COLOR_CORAL_WARN if pct < 28.0 else COLOR_TEXT_DARK)
+# ==============================================================================
+# SECTION 5: BOTTOM-RIGHT CAMERA CONTROLS
+# ==============================================================================
+func _build_camera_dock() -> void:
+	_cam_dock_margin = MarginContainer.new()
+	_cam_dock_margin.name = "CameraDockMargin"
+	_cam_dock_margin.anchor_left = 1.0
+	_cam_dock_margin.anchor_top = 1.0
+	_cam_dock_margin.anchor_right = 1.0
+	_cam_dock_margin.anchor_bottom = 1.0
+	_cam_dock_margin.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_cam_dock_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_cam_dock_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cam_dock_margin.add_theme_constant_override("margin_right", 14)
+	_cam_dock_margin.add_theme_constant_override("margin_bottom", 14)
+	_root.add_child(_cam_dock_margin)
+
+	_cam_dock_row = HBoxContainer.new()
+	_cam_dock_row.name = "CameraDock"
+	_cam_dock_row.alignment = BoxContainer.ALIGNMENT_END
+	_cam_dock_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cam_dock_row.add_theme_constant_override("separation", 8)
+	_cam_dock_margin.add_child(_cam_dock_row)
+
+	_cam_zoom_out_btn = _make_button("−", 18, true)
+	_cam_zoom_out_btn.custom_minimum_size = Vector2(38.0, 38.0)
+	_apply_white_pill_button(_cam_zoom_out_btn, COLOR_CARD_BORDER, COLOR_TEXT_DARK, 999, 0, 0)
+	_cam_zoom_out_btn.pressed.connect(func() -> void: zoom_out_pressed.emit())
+	_cam_dock_row.add_child(_cam_zoom_out_btn)
+
+	_cam_zoom_in_btn = _make_button("+", 18, true)
+	_cam_zoom_in_btn.custom_minimum_size = Vector2(38.0, 38.0)
+	_apply_white_pill_button(_cam_zoom_in_btn, COLOR_CARD_BORDER, COLOR_TEXT_DARK, 999, 0, 0)
+	_cam_zoom_in_btn.pressed.connect(func() -> void: zoom_in_pressed.emit())
+	_cam_dock_row.add_child(_cam_zoom_in_btn)
+
+	_cam_reset_btn = _make_button(_center_glyph, 16, true)
+	_cam_reset_btn.custom_minimum_size = Vector2(38.0, 38.0)
+	_apply_white_pill_button(_cam_reset_btn, COLOR_CARD_BORDER, COLOR_TEXT_DARK, 999, 0, 0)
+	_cam_reset_btn.pressed.connect(func() -> void: reset_camera_pressed.emit())
+	_cam_dock_row.add_child(_cam_reset_btn)
 
 
-func _build_start_overlay() -> void:
-	_start_overlay = ColorRect.new()
-	_start_overlay.name = "StartOverlay"
-	_start_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_start_overlay.color = Color(0.12, 0.16, 0.22, 0.48)
-	_start_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_root.add_child(_start_overlay)
+# ==============================================================================
+# SECTION 6: TOAST NOTIFICATION
+# ==============================================================================
+func _build_toast() -> void:
+	_toast_margin = MarginContainer.new()
+	_toast_margin.name = "ToastMargin"
+	_toast_margin.anchor_left = 0.0
+	_toast_margin.anchor_top = 0.0
+	_toast_margin.anchor_right = 1.0
+	_toast_margin.anchor_bottom = 0.0
+	_toast_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_margin.visible = false
+	_toast_margin.add_theme_constant_override("margin_top", 56)
+	_root.add_child(_toast_margin)
 
 	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_start_overlay.add_child(center)
+	_toast_margin.add_child(center)
 
-	_start_card = PanelContainer.new()
-	_start_card.name = "StartCard"
-	_start_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_start_card.add_theme_stylebox_override("panel", _make_white_card_style(COLOR_WHITE_MODAL, 20, COLOR_CARD_BORDER, 1, 30, 26, 22))
-	center.add_child(_start_card)
+	_toast_style = _make_style(COLOR_CHARCOAL_BAR, 10, COLOR_EMERALD, 1, 14, 8)
+	_toast_style.shadow_color = COLOR_SHADOW_DARK
+	_toast_style.shadow_size = 10
+	_toast_style.shadow_offset = Vector2(0.0, 3.0)
 
-	_start_vbox = VBoxContainer.new()
-	_start_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	_start_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_start_vbox.add_theme_constant_override("separation", 14)
-	_start_card.add_child(_start_vbox)
+	_toast_panel = PanelContainer.new()
+	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_panel.add_theme_stylebox_override("panel", _toast_style)
+	center.add_child(_toast_panel)
 
-	var eyebrow_center: CenterContainer = CenterContainer.new()
-	eyebrow_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_start_vbox.add_child(eyebrow_center)
-
-	var eyebrow_pill: PanelContainer = PanelContainer.new()
-	eyebrow_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	eyebrow_pill.add_theme_stylebox_override(
-		"panel",
-		_make_style(Color(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b, 0.12), 999, Color(COLOR_BLUE.r, COLOR_BLUE.g, COLOR_BLUE.b, 0.32), 1, 12, 4)
-	)
-	eyebrow_center.add_child(eyebrow_pill)
-
-	_start_eyebrow_label = _make_label("ROTINA AI-NATIVE", 11, COLOR_BLUE, true)
-	eyebrow_pill.add_child(_start_eyebrow_label)
-
-	_start_title_label = _make_label("Escritório AI Native", 30, COLOR_TEXT_DARK, true)
-	_start_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_start_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_start_vbox.add_child(_start_title_label)
-
-	_start_subtitle_label = _make_label(
-		"Acompanhe seus agentes de IA trabalhando nos setores, tomando café e visitando mesas. Pronto para conectar ao OpenBot via agents.json.",
-		15,
-		COLOR_TEXT_MUTED,
-		false
-	)
-	_start_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_start_subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_start_vbox.add_child(_start_subtitle_label)
-
-	var hint_box: PanelContainer = PanelContainer.new()
-	hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_box.add_theme_stylebox_override("panel", _make_style(COLOR_SOFT_GRAY, 12, COLOR_SUBTLE_DIVIDER, 1, 16, 12))
-	_start_vbox.add_child(hint_box)
-
-	_start_hint_label = _make_label(
-		"Inicia zerado até conectar seus agentes via agents.json (OpenBot).\nMeta: %d entregas · Clique num agente · Espaço: café geral · Setas ou arraste: câmera" % OfficeData.GOAL_DELIVERIES,
-		13,
-		COLOR_TEXT_DARK,
-		false
-	)
-	_start_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_start_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint_box.add_child(_start_hint_label)
-
-	var btn_wrap: CenterContainer = CenterContainer.new()
-	btn_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_start_vbox.add_child(btn_wrap)
-
-	_start_button = _make_button("Abrir Escritório", 16, true)
-	_start_button.custom_minimum_size = Vector2(230.0, 46.0)
-	_apply_button_theme(_start_button, COLOR_EMERALD, COLOR_EMERALD_HOVER, COLOR_EMERALD_PRESSED, Color.WHITE, 12, 26, 10, Color.TRANSPARENT, true)
-	_start_button.pressed.connect(func() -> void: start_pressed.emit())
-	btn_wrap.add_child(_start_button)
+	_toast_label = _make_label("", 12, COLOR_TEXT_LIGHT, true)
+	_toast_panel.add_child(_toast_label)
 
 
-func _build_end_overlay() -> void:
-	_end_overlay = ColorRect.new()
-	_end_overlay.name = "EndOverlay"
-	_end_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_end_overlay.color = Color(0.12, 0.16, 0.22, 0.50)
-	_end_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_root.add_child(_end_overlay)
-
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_end_overlay.add_child(center)
-
-	_end_card = PanelContainer.new()
-	_end_card.name = "EndCard"
-	_end_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_end_card.add_theme_stylebox_override("panel", _make_white_card_style(COLOR_WHITE_MODAL, 20, COLOR_CARD_BORDER, 2, 28, 24, 22))
-	center.add_child(_end_card)
-
-	_end_vbox = VBoxContainer.new()
-	_end_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	_end_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_end_vbox.add_theme_constant_override("separation", 14)
-	_end_card.add_child(_end_vbox)
-
-	var badge_center: CenterContainer = CenterContainer.new()
-	badge_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_end_vbox.add_child(badge_center)
-
-	_end_badge_panel = PanelContainer.new()
-	_end_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_end_badge_panel.add_theme_stylebox_override(
-		"panel",
-		_make_style(Color(COLOR_EMERALD.r, COLOR_EMERALD.g, COLOR_EMERALD.b, 0.14), 999, Color(COLOR_EMERALD.r, COLOR_EMERALD.g, COLOR_EMERALD.b, 0.42), 1, 12, 4)
-	)
-	badge_center.add_child(_end_badge_panel)
-
-	_end_badge_label = _make_label("EXPEDIENTE FECHADO", 11, COLOR_EMERALD, true)
-	_end_badge_panel.add_child(_end_badge_label)
-
-	_end_title_label = _make_label("Expediente concluído!", 26, COLOR_TEXT_DARK, true)
-	_end_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_end_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_end_vbox.add_child(_end_title_label)
-
-	_end_reason_label = _make_label("", 15, COLOR_TEXT_MUTED, false)
-	_end_reason_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_end_reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_end_vbox.add_child(_end_reason_label)
-
-	var stats_box: PanelContainer = PanelContainer.new()
-	stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stats_box.add_theme_stylebox_override("panel", _make_style(COLOR_SOFT_GRAY, 12, COLOR_SUBTLE_DIVIDER, 1, 16, 10))
-	_end_vbox.add_child(stats_box)
-
-	_end_stats_label = _make_label("Entregas: 0  ·  Cafés: 0  ·  Visitas: 0", 14, COLOR_TEXT_DARK, true)
-	_end_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_end_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	stats_box.add_child(_end_stats_label)
-
-	var btn_wrap: CenterContainer = CenterContainer.new()
-	btn_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_end_vbox.add_child(btn_wrap)
-
-	_restart_button = _make_button("Jogar de novo", 16, true)
-	_restart_button.custom_minimum_size = Vector2(220.0, 44.0)
-	_apply_button_theme(_restart_button, COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_BLUE_PRESSED, Color.WHITE, 12, 26, 10, Color.TRANSPARENT, true)
-	_restart_button.pressed.connect(func() -> void: restart_pressed.emit())
-	btn_wrap.add_child(_restart_button)
-
-
+# ==============================================================================
+# RESPONSIVE LAYOUT & STATUS HELPERS
+# ==============================================================================
 func _on_viewport_resized() -> void:
 	_apply_responsive_layout()
 
@@ -1609,15 +1402,15 @@ func _apply_responsive_layout() -> void:
 		vp_size = Vector2(1280.0, 720.0)
 
 	var portrait: bool = vp_size.y > vp_size.x * 1.15
-	var narrow: bool = vp_size.x < 680.0 or portrait
-	var short_screen: bool = vp_size.y < 520.0
+	var narrow: bool = vp_size.x < 780.0 or portrait
+	var short_screen: bool = vp_size.y < 540.0
 
 	if portrait and vp_size.x >= 900.0:
-		_ui_boost = 1.75
-		_badge_scale = 1.35
-	elif vp_size.x < 500.0:
+		_ui_boost = 1.50
+		_badge_scale = 1.25
+	elif vp_size.x < 560.0:
 		_ui_boost = 0.88
-		_badge_scale = 0.84
+		_badge_scale = 0.86
 	elif short_screen:
 		_ui_boost = 0.92
 		_badge_scale = 0.92
@@ -1625,189 +1418,75 @@ func _apply_responsive_layout() -> void:
 		_ui_boost = 1.0
 		_badge_scale = 1.0
 
-	_show_company_card = (not portrait) and (vp_size.x >= 680.0)
-	if _is_playing:
-		_company_wrap.visible = _show_company_card
-	else:
-		_company_wrap.visible = false
-
 	var ub: float = _ui_boost
 
-	# 1. Top-Center Dark Charcoal Bar
+	# Top Control Bar
 	_top_content_box.vertical = narrow
 	_top_divider.visible = not narrow
-	_top_content_box.add_theme_constant_override("separation", int(roundf((6.0 if narrow else 12.0) * ub)))
-	_top_left_row.add_theme_constant_override("separation", int(roundf(8.0 * ub)))
-	_top_right_row.add_theme_constant_override("separation", int(roundf(8.0 * ub)))
-	_top_bar_style.corner_radius_bottom_left = int(roundf(14.0 * ub))
-	_top_bar_style.corner_radius_bottom_right = int(roundf(14.0 * ub))
-	_top_bar_style.content_margin_left = 14.0 * ub
-	_top_bar_style.content_margin_right = 14.0 * ub
-	_top_bar_style.content_margin_top = (6.0 if short_screen else 8.0) * ub
-	_top_bar_style.content_margin_bottom = (7.0 if short_screen else 9.0) * ub
+	_brand_title_label.add_theme_font_size_override("font_size", int(roundf(14.0 * ub)))
+	_conn_label.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
+	_active_count_label.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
+	_clock_label.add_theme_font_size_override("font_size", int(roundf(13.0 * ub)))
+	_sync_btn.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
+	_demo_btn.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
+	_refresh_demo_button_style()
 
-	_clock_label.add_theme_font_size_override("font_size", int(roundf(14.0 * ub)))
-	_deliveries_label.add_theme_font_size_override("font_size", int(roundf(13.0 * ub)))
-	_mood_label.add_theme_font_size_override("font_size", int(roundf(13.0 * ub)))
-	_mood_dot.custom_minimum_size = Vector2(8.0 * ub, 8.0 * ub)
-	for btn: Button in _speed_buttons:
-		btn.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
-		btn.custom_minimum_size = Vector2(34.0 * ub, 26.0 * ub)
-	_refresh_speed_button_styles()
+	# Left Roster
+	var top_offset: int = int(roundf((96.0 if narrow else 62.0) * ub))
+	_roster_margin.add_theme_constant_override("margin_top", top_offset)
+	_roster_panel.custom_minimum_size = Vector2(roundf(214.0 * ub), 0.0)
+	var roster_h: float = clampf(vp_size.y - float(top_offset) - 110.0, 140.0, 380.0)
+	_roster_scroll.custom_minimum_size = Vector2(roundf(190.0 * ub), roster_h)
 
-	# 2. Top-Right Company Summary Card
-	_company_wrap.add_theme_constant_override("margin_right", int(roundf(14.0 * ub)))
-	_company_wrap.add_theme_constant_override("margin_top", int(roundf(10.0 * ub)))
-	_company_card.custom_minimum_size = Vector2(216.0 * ub, 0.0)
-	_top_coffee_btn.add_theme_font_size_override("font_size", int(roundf(13.0 * ub)))
-	_top_coffee_btn.custom_minimum_size = Vector2(132.0 * ub, 34.0 * ub)
-	_company_title_label.add_theme_font_size_override("font_size", int(roundf(13.0 * ub)))
-	_company_stat_deliveries.add_theme_font_size_override("font_size", int(roundf(11.0 * ub)))
-	_company_stat_mood.add_theme_font_size_override("font_size", int(roundf(11.0 * ub)))
-	_company_stat_coffees.add_theme_font_size_override("font_size", int(roundf(11.0 * ub)))
-	_company_stat_visits.add_theme_font_size_override("font_size", int(roundf(11.0 * ub)))
-	_company_goal_title.add_theme_font_size_override("font_size", int(roundf(10.0 * ub)))
-	_company_goal_desc.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
+	# Inspector
+	var insp_w: float = minf(roundf(352.0 * ub), vp_size.x - 28.0)
+	_inspector_card.custom_minimum_size = Vector2(insp_w, 0.0)
 
-	# 3. Bottom Center Circular White Action Dock
-	_bottom_dock_margin.add_theme_constant_override("margin_bottom", int(roundf((10.0 if short_screen else 16.0) * ub)))
-	_bottom_dock_row.add_theme_constant_override("separation", int(roundf(10.0 * ub)))
-	var circle_sz: float = roundf((36.0 if short_screen else 42.0) * ub)
-	_dock_coffee_btn.custom_minimum_size = Vector2(roundf(126.0 * ub), circle_sz)
-	_dock_coffee_btn.add_theme_font_size_override("font_size", int(roundf(13.0 * ub)))
-	_dock_zoom_out_btn.custom_minimum_size = Vector2(circle_sz, circle_sz)
-	_dock_zoom_out_btn.add_theme_font_size_override("font_size", int(roundf(18.0 * ub)))
-	_dock_zoom_in_btn.custom_minimum_size = Vector2(circle_sz, circle_sz)
-	_dock_zoom_in_btn.add_theme_font_size_override("font_size", int(roundf(18.0 * ub)))
-	_dock_center_btn.custom_minimum_size = Vector2(circle_sz, circle_sz)
-	_dock_center_btn.add_theme_font_size_override("font_size", int(roundf(16.0 * ub)))
+	# Empty state banner
+	var empty_w: float = minf(roundf(468.0 * ub), vp_size.x - 32.0)
+	_empty_card.custom_minimum_size = Vector2(empty_w, 0.0)
 
-	# 4. Bottom Center White Agent Inspector Card
-	var card_w: float = minf(520.0 * ub, maxf(310.0, vp_size.x - 24.0))
-	_agent_card.custom_minimum_size = Vector2(card_w, 0.0)
-	_agent_card_style.content_margin_left = 15.0 * ub
-	_agent_card_style.content_margin_right = 15.0 * ub
-	_agent_card_style.content_margin_top = 12.0 * ub
-	_agent_card_style.content_margin_bottom = 12.0 * ub
-	_agent_card_style.border_width_left = maxi(4, int(roundf(5.0 * ub)))
-	_agent_vbox.add_theme_constant_override("separation", int(roundf((8.0 if short_screen else 10.0) * ub)))
-	_agent_needs_row.add_theme_constant_override("separation", int(roundf(10.0 * ub)))
-	_agent_actions_row.add_theme_constant_override("separation", int(roundf(8.0 * ub)))
-	_agent_card_margin.add_theme_constant_override("margin_bottom", int(roundf((8.0 if short_screen else 14.0) * ub)))
+	# Camera dock buttons
+	var cam_sz: float = roundf(38.0 * ub)
+	_cam_zoom_out_btn.custom_minimum_size = Vector2(cam_sz, cam_sz)
+	_cam_zoom_in_btn.custom_minimum_size = Vector2(cam_sz, cam_sz)
+	_cam_reset_btn.custom_minimum_size = Vector2(cam_sz, cam_sz)
 
-	_agent_tag_label.add_theme_font_size_override("font_size", int(roundf(11.0 * ub)))
-	_agent_name_label.add_theme_font_size_override("font_size", int(roundf(15.0 * ub)))
-	_agent_role_label.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
-	_agent_close_btn.custom_minimum_size = Vector2(roundf(30.0 * ub), roundf(30.0 * ub))
-	_agent_close_btn.add_theme_font_size_override("font_size", int(roundf(16.0 * ub)))
-
-	var need_font: int = int(roundf(11.0 * ub))
-	var bar_h: float = roundf(8.0 * ub)
-	_energy_title_label.add_theme_font_size_override("font_size", need_font)
-	_social_title_label.add_theme_font_size_override("font_size", need_font)
-	_focus_title_label.add_theme_font_size_override("font_size", need_font)
-	_energy_val_label.add_theme_font_size_override("font_size", need_font)
-	_social_val_label.add_theme_font_size_override("font_size", need_font)
-	_focus_val_label.add_theme_font_size_override("font_size", need_font)
-	_energy_bar.custom_minimum_size = Vector2(0.0, bar_h)
-	_social_bar.custom_minimum_size = Vector2(0.0, bar_h)
-	_focus_bar.custom_minimum_size = Vector2(0.0, bar_h)
-
-	var action_font: int = int(roundf(12.5 * ub))
-	var action_h: float = roundf((30.0 if short_screen else 34.0) * ub)
-	_btn_coffee.add_theme_font_size_override("font_size", action_font)
-	_btn_visit.add_theme_font_size_override("font_size", action_font)
-	_btn_work.add_theme_font_size_override("font_size", action_font)
-	_btn_coffee.custom_minimum_size = Vector2(0.0, action_h)
-	_btn_visit.custom_minimum_size = Vector2(0.0, action_h)
-	_btn_work.custom_minimum_size = Vector2(0.0, action_h)
-
-	# 5. Start & End Modal Cards
-	var start_w: float = minf(520.0 * ub, maxf(300.0, vp_size.x - 36.0))
-	_start_card.custom_minimum_size = Vector2(start_w, 0.0)
-	_start_vbox.add_theme_constant_override("separation", int(roundf((10.0 if short_screen else 14.0) * ub)))
-	_start_card.add_theme_stylebox_override(
-		"panel",
-		_make_white_card_style(
-			COLOR_WHITE_MODAL,
-			int(roundf(20.0 * ub)),
-			COLOR_CARD_BORDER,
-			1,
-			int(roundf(28.0 * ub)),
-			int(roundf((18.0 if short_screen else 26.0) * ub)),
-			22
-		)
-	)
-	_start_eyebrow_label.add_theme_font_size_override("font_size", int(roundf(11.0 * ub)))
-	_start_title_label.add_theme_font_size_override("font_size", int(roundf((26.0 if short_screen else 30.0) * ub)))
-	_start_subtitle_label.add_theme_font_size_override("font_size", int(roundf(15.0 * ub)))
-	_start_hint_label.add_theme_font_size_override("font_size", int(roundf(13.0 * ub)))
-	_start_button.add_theme_font_size_override("font_size", int(roundf(16.0 * ub)))
-	_start_button.custom_minimum_size = Vector2(minf(240.0 * ub, start_w - 40.0), roundf((40.0 if short_screen else 46.0) * ub))
-
-	var end_w: float = minf(480.0 * ub, maxf(300.0, vp_size.x - 36.0))
-	_end_card.custom_minimum_size = Vector2(end_w, 0.0)
-	_end_vbox.add_theme_constant_override("separation", int(roundf((10.0 if short_screen else 14.0) * ub)))
-	_end_badge_label.add_theme_font_size_override("font_size", int(roundf(11.0 * ub)))
-	_end_title_label.add_theme_font_size_override("font_size", int(roundf(26.0 * ub)))
-	_end_reason_label.add_theme_font_size_override("font_size", int(roundf(15.0 * ub)))
-	_end_stats_label.add_theme_font_size_override("font_size", int(roundf(14.0 * ub)))
-	_restart_button.add_theme_font_size_override("font_size", int(roundf(16.0 * ub)))
-	_restart_button.custom_minimum_size = Vector2(minf(230.0 * ub, end_w - 40.0), roundf(44.0 * ub))
-
-	# 6. Pooled Floating Agent Badges typography & padding
-	var bs: float = _badge_scale
-	var full_name_sz: int = int(roundf(10.0 * bs))
-	var full_pill_sz: int = int(roundf(9.0 * bs))
-	var full_status_sz: int = int(roundf(9.0 * bs))
-	var full_pad_x: float = roundf(7.0 * bs)
-	var full_pad_y: float = roundf(4.0 * bs)
-	var full_rad: int = int(roundf(9.0 * bs))
-	var mini_pad_x: float = roundf(5.0 * bs)
-	var mini_pad_y: float = maxf(1.0, roundf(1.5 * bs))
-
-	for slot: Dictionary in _full_cards:
-		var c_style: StyleBoxFlat = slot["card_style"] as StyleBoxFlat
-		c_style.content_margin_left = full_pad_x
-		c_style.content_margin_right = full_pad_x
-		c_style.content_margin_top = full_pad_y
-		c_style.content_margin_bottom = full_pad_y
-		c_style.corner_radius_top_left = full_rad
-		c_style.corner_radius_top_right = full_rad
-		c_style.corner_radius_bottom_left = full_rad
-		c_style.corner_radius_bottom_right = full_rad
-		var t_style: StyleBoxFlat = slot["tag_style"] as StyleBoxFlat
-		t_style.content_margin_left = mini_pad_x
-		t_style.content_margin_right = mini_pad_x
-		t_style.content_margin_top = mini_pad_y
-		t_style.content_margin_bottom = mini_pad_y
-		var e_style: StyleBoxFlat = slot["energy_style"] as StyleBoxFlat
-		e_style.content_margin_left = mini_pad_x
-		e_style.content_margin_right = mini_pad_x
-		e_style.content_margin_top = mini_pad_y
-		e_style.content_margin_bottom = mini_pad_y
-		(slot["vbox"] as VBoxContainer).add_theme_constant_override("separation", maxi(2, int(roundf(2.0 * bs))))
-		(slot["name_lbl"] as Label).add_theme_font_size_override("font_size", full_name_sz)
-		(slot["tag_lbl"] as Label).add_theme_font_size_override("font_size", full_pill_sz)
-		(slot["energy_lbl"] as Label).add_theme_font_size_override("font_size", full_pill_sz)
-		(slot["status_lbl"] as Label).add_theme_font_size_override("font_size", full_status_sz)
-		(slot["bubble_lbl"] as Label).add_theme_font_size_override("font_size", full_pill_sz)
-		(slot["popup_lbl"] as Label).add_theme_font_size_override("font_size", full_pill_sz)
-
-	var compact_font_sz: int = int(roundf(10.0 * bs))
-	var dot_sz: float = roundf(7.0 * bs)
-	var pill_pad_x: float = roundf(7.0 * bs)
-	var pill_pad_y: float = roundf(2.0 * bs)
-	for p_slot: Dictionary in _compact_pills:
-		var p_style: StyleBoxFlat = p_slot["pill_style"] as StyleBoxFlat
-		p_style.content_margin_left = pill_pad_x
-		p_style.content_margin_right = pill_pad_x
-		p_style.content_margin_top = pill_pad_y
-		p_style.content_margin_bottom = pill_pad_y
-		(p_slot["dot"] as Panel).custom_minimum_size = Vector2(dot_sz, dot_sz)
-		(p_slot["name_lbl"] as Label).add_theme_font_size_override("font_size", compact_font_sz)
+	# Toast offset
+	_toast_margin.add_theme_constant_override("margin_top", top_offset)
 
 
+func _status_color(status: String) -> Color:
+	match status:
+		"working":
+			return COLOR_EMERALD
+		"waiting":
+			return COLOR_AMBER
+		"error":
+			return COLOR_ERROR
+		"offline":
+			return COLOR_STATUS_OFFLINE
+		_:
+			return COLOR_STATUS_IDLE
+
+
+func _status_label(status: String) -> String:
+	match status:
+		"working":
+			return "Trabalhando"
+		"waiting":
+			return "Aguardando"
+		"error":
+			return "Erro"
+		"offline":
+			return "Offline"
+		_:
+			return "Ocioso"
+
+
+# ==============================================================================
+# STYLE & WIDGET FACTORIES
+# ==============================================================================
 func _make_label(text: String, font_size: int, color: Color, bold: bool) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
@@ -1933,10 +1612,10 @@ func _make_white_card_style(
 	border_width: int,
 	pad_x: int,
 	pad_y: int,
-	shadow_px: int
+	shadow_size: int
 ) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = _make_style(bg_color, radius, border_color, border_width, pad_x, pad_y)
 	sb.shadow_color = COLOR_SHADOW_LIGHT
-	sb.shadow_size = shadow_px
-	sb.shadow_offset = Vector2(0.0, float(maxi(2, shadow_px / 3)))
+	sb.shadow_size = shadow_size
+	sb.shadow_offset = Vector2(0.0, 3.0)
 	return sb
