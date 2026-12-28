@@ -1,6 +1,7 @@
 extends Node3D
 
-const COFFEE_BELL_COOLDOWN_SEC: float = 10.0
+const POLL_INTERVAL_SEC: float = 3.0
+const HUD_REFRESH_INTERVAL_SEC: float = 0.25
 const CAMERA_PAN_SPEED: float = 12.0
 const DRAG_THRESHOLD_PX: float = 8.0
 const DEFAULT_CAM_TARGET: Vector3 = Vector3(0.0, 0.0, 0.25)
@@ -12,8 +13,8 @@ const MAX_ORTHO_SIZE: float = 27.0
 var _rooms: Array[Dictionary] = []
 var _room_map: Dictionary = {}
 var _agent_infos: Array[Dictionary] = []
-var _coffee_spots: Array[Vector3] = []
 
+var _provider: AgentProvider = null
 var _world: OfficeWorld = null
 var _agents_root: Node3D = null
 var _agents: Array[AgentActor] = []
@@ -22,20 +23,11 @@ var _camera: Camera3D = null
 var _sfx: SoundFX = null
 var _hud: HudUI = null
 
-var _game_state: String = "start" # start, playing, won, lost
 var _selected_agent: AgentActor = null
 var _hovered_agent: AgentActor = null
 
-var _elapsed_work_sec: float = 0.0
-var _speed_mult: float = 1.0
-var _last_nonzero_speed: float = 1.0
-var _bell_cooldown: float = 0.0
-var _deliveries: int = 0
-var _coffees: int = 0
-var _visits: int = 0
-var _opening_choreo_done: bool = false
+var _poll_accum: float = 0.0
 var _hud_refresh_accum: float = 0.0
-var _desk_sync_accum: float = 0.0
 
 var _target_cam_pos: Vector3 = DEFAULT_CAM_TARGET
 var _target_ortho_size: float = BASE_ORTHO_SIZE
@@ -51,15 +43,14 @@ func _ready() -> void:
 
 	_rooms = OfficeData.get_rooms()
 	_room_map = OfficeData.get_room_map()
-	_agent_infos = OfficeData.get_agents()
-	_coffee_spots = OfficeData.get_coffee_spots()
+	_provider = _create_provider()
 
 	_build_lighting_and_camera()
 
 	_world = OfficeWorld.new()
 	_world.name = "OfficeWorld"
 	add_child(_world)
-	_world.setup(_rooms, _agent_infos)
+	_world.setup(_rooms, [])
 
 	_agents_root = Node3D.new()
 	_agents_root.name = "Agents"
@@ -75,12 +66,16 @@ func _ready() -> void:
 	_connect_hud_signals()
 
 	get_viewport().size_changed.connect(_on_viewport_resized)
-	_spawn_agents()
 	_reset_camera_to_fit()
-	_sync_active_desks()
-	_hud.show_start_screen()
-	_hud.update_agent_badges([])
-	print("state=start agents=%d rooms=%d" % [_agents.size(), _rooms.size()])
+	_sync_from_provider(false)
+	print("manager_ready provider=%s agents=%d rooms=%d" % [_provider.get_provider_id(), _agents.size(), _rooms.size()])
+
+
+func _create_provider() -> AgentProvider:
+	var provider_env: String = OS.get_environment("AGENT_PROVIDER").strip_edges().to_lower()
+	if provider_env == "langchain":
+		return LangChainProvider.new()
+	return OpenBotLocalProvider.new()
 
 
 func _build_lighting_and_camera() -> void:
@@ -140,13 +135,6 @@ func _register_input_actions() -> void:
 	_add_key_action("cam_right", [KEY_D, KEY_RIGHT])
 	_add_key_action("cam_up", [KEY_W, KEY_UP])
 	_add_key_action("cam_down", [KEY_S, KEY_DOWN])
-	_add_key_action("coffee_bell", [KEY_SPACE])
-	_add_key_action("toggle_speed", [KEY_F, KEY_TAB])
-	_add_key_action("pause_toggle", [KEY_P])
-	_add_key_action("cmd_coffee", [KEY_C])
-	_add_key_action("cmd_visit", [KEY_V])
-	_add_key_action("cmd_work", [KEY_T])
-	_add_key_action("confirm_action", [KEY_ENTER, KEY_KP_ENTER])
 	_add_key_action("cancel_select", [KEY_ESCAPE])
 
 
@@ -160,21 +148,92 @@ func _add_key_action(action_name: String, keys: Array[Key]) -> void:
 
 
 func _connect_hud_signals() -> void:
-	_hud.start_pressed.connect(_start_game)
-	_hud.restart_pressed.connect(_start_game)
-	_hud.speed_selected.connect(_set_speed)
-	_hud.coffee_bell_pressed.connect(_trigger_coffee_bell)
-	_hud.action_coffee_pressed.connect(_command_selected_coffee)
-	_hud.action_visit_pressed.connect(_command_selected_visit)
-	_hud.action_work_pressed.connect(_command_selected_work)
+	_hud.sync_requested.connect(_sync_from_provider)
+	_hud.demo_mode_toggled.connect(_on_demo_mode_toggled)
+	_hud.command_submitted.connect(_on_command_submitted)
+	_hud.agent_selected_from_ui.connect(_on_agent_selected_from_ui)
+	_hud.focus_agent_requested.connect(_on_focus_agent_requested)
 	_hud.close_selection_pressed.connect(_clear_selection)
-	_hud.agent_badge_clicked.connect(_on_agent_badge_clicked)
 	_hud.zoom_in_pressed.connect(func() -> void: _adjust_zoom(0.86))
 	_hud.zoom_out_pressed.connect(func() -> void: _adjust_zoom(1.16))
 	_hud.reset_camera_pressed.connect(_reset_camera_to_fit)
 
 
-func _spawn_agents() -> void:
+func _process(delta: float) -> void:
+	_update_camera_motion(delta)
+
+	_poll_accum += delta
+	if _poll_accum >= POLL_INTERVAL_SEC:
+		_poll_accum = 0.0
+		_sync_from_provider(false)
+
+	_hud_refresh_accum += delta
+	if _hud_refresh_accum >= HUD_REFRESH_INTERVAL_SEC:
+		_hud_refresh_accum = 0.0
+		_refresh_control_bar()
+		_refresh_selected_agent_card()
+
+	_update_agent_badges()
+
+
+func _sync_from_provider(show_feedback: bool = true) -> void:
+	if _provider == null:
+		return
+
+	var fetched: Array[Dictionary] = _provider.fetch_agents()
+	var conn: Dictionary = _provider.get_connection_status()
+
+	if _agent_ids_changed(fetched):
+		var prev_selected_id: String = _selected_agent.agent_id if (_selected_agent != null and is_instance_valid(_selected_agent)) else ""
+		_agent_infos = fetched
+		_world.setup(_rooms, _agent_infos)
+		_rebuild_agents()
+		if not prev_selected_id.is_empty():
+			var restored: AgentActor = _find_agent_by_id(prev_selected_id)
+			if restored != null:
+				_selected_agent = restored
+				_selected_agent.is_selected = true
+				_world.set_highlighted_room(restored.sector_id)
+			else:
+				_world.set_highlighted_room("")
+		else:
+			_world.set_highlighted_room("")
+	else:
+		_agent_infos = fetched
+		for info: Dictionary in fetched:
+			var aid: String = str(info.get("id", ""))
+			var actor: AgentActor = _find_agent_by_id(aid)
+			if actor != null:
+				actor.apply_runtime_state(info)
+
+	_sync_desk_states()
+	_refresh_hud(conn)
+	_update_agent_badges()
+
+	if show_feedback:
+		_sfx.play_click()
+		var msg: String = str(conn.get("message", "Sincronização concluída."))
+		var is_err: bool = not bool(conn.get("connected", false))
+		_hud.show_toast(msg, is_err)
+
+
+func _agent_ids_changed(fetched: Array[Dictionary]) -> bool:
+	if fetched.size() != _agents.size():
+		return true
+	var current_ids: Dictionary = {}
+	for actor: AgentActor in _agents:
+		if is_instance_valid(actor):
+			current_ids[actor.agent_id] = true
+	if current_ids.size() != fetched.size():
+		return true
+	for info: Dictionary in fetched:
+		var aid: String = str(info.get("id", ""))
+		if not current_ids.has(aid):
+			return true
+	return false
+
+
+func _rebuild_agents() -> void:
 	for child: Node in _agents_root.get_children():
 		child.queue_free()
 	_agents.clear()
@@ -186,143 +245,192 @@ func _spawn_agents() -> void:
 		actor.name = "Agent_" + str(info.get("id", ""))
 		_agents_root.add_child(actor)
 		actor.setup(info, _room_map, _rooms)
-		actor.delivery_completed.connect(_on_agent_delivery)
-		actor.coffee_taken.connect(_on_agent_coffee)
-		actor.visit_completed.connect(_on_agent_visit)
-		actor.burnout_triggered.connect(_on_agent_burnout)
-		actor.chatter_blip.connect(_on_agent_chatter)
 		_agents.append(actor)
 
 
-func _start_game() -> void:
-	_sfx.play_click()
-	_game_state = "playing"
-	_elapsed_work_sec = 0.0
-	_speed_mult = 1.0
-	_last_nonzero_speed = 1.0
-	_bell_cooldown = 0.0
-	_deliveries = 0
-	_coffees = 0
-	_visits = 0
-	_opening_choreo_done = false
-	_hud_refresh_accum = 0.0
-	_desk_sync_accum = 0.0
-
-	_spawn_agents()
-	_world.set_highlighted_room("")
-	_sync_active_desks()
-	_reset_camera_to_fit()
-	_hud.show_playing_hud()
-	_hud.update_selected_agent({})
-	_refresh_hud()
-	_update_agent_badges()
-	print("state=playing deliveries=0 mood=%d" % _compute_team_mood())
+func _sync_desk_states() -> void:
+	var state_map: Dictionary = {}
+	for actor: AgentActor in _agents:
+		if is_instance_valid(actor):
+			state_map[actor.agent_id] = actor.runtime_status
+	_world.set_desk_states(state_map)
 
 
-func _process(delta: float) -> void:
-	_update_camera_motion(delta)
+func _refresh_hud(conn_override: Dictionary = {}) -> void:
+	var conn: Dictionary = conn_override if not conn_override.is_empty() else _provider.get_connection_status()
+	_refresh_control_bar(conn)
+	_refresh_roster()
+	_refresh_selected_agent_card()
+	_hud.set_empty_state_visible(_agents.is_empty(), conn)
 
-	if _game_state != "playing":
+
+func _refresh_control_bar(conn_override: Dictionary = {}) -> void:
+	if _provider == null or _hud == null:
 		return
+	var conn: Dictionary = conn_override if not conn_override.is_empty() else _provider.get_connection_status()
+	var active_count: int = 0
+	for actor: AgentActor in _agents:
+		if is_instance_valid(actor) and actor.runtime_status == "working":
+			active_count += 1
+	var now: Dictionary = Time.get_time_dict_from_system()
+	var clock_str: String = "%02d:%02d" % [int(now.get("hour", 0)), int(now.get("minute", 0))]
+	_hud.update_control_bar(conn, active_count, _agents.size(), clock_str, _provider.is_demo_mode())
 
-	if _bell_cooldown > 0.0:
-		_bell_cooldown = maxf(0.0, _bell_cooldown - delta)
 
-	var sim_dt: float = delta * _speed_mult
-	if sim_dt > 0.0:
-		_elapsed_work_sec += sim_dt
+func _refresh_roster() -> void:
+	var roster: Array[Dictionary] = []
+	for actor: AgentActor in _agents:
+		if not is_instance_valid(actor):
+			continue
+		var room_meta: Dictionary = _get_room_meta(actor.sector_id)
+		roster.append({
+			"id": actor.agent_id,
+			"name": actor.display_name,
+			"role": actor.role,
+			"sector_id": actor.sector_id,
+			"sector_name": str(room_meta["name"]),
+			"tag": str(room_meta["tag"]),
+			"accent": room_meta["accent"] as Color,
+			"status": actor.runtime_status,
+			"current_task": actor.current_task,
+			"last_update": actor.last_update,
+			"provider": actor.provider_id,
+		})
+	var selected_id: String = _selected_agent.agent_id if (_selected_agent != null and is_instance_valid(_selected_agent)) else ""
+	_hud.update_roster(roster, selected_id)
 
-		if not _opening_choreo_done and _elapsed_work_sec >= 0.8:
-			_opening_choreo_done = true
-			_run_opening_choreography()
 
-		for actor: AgentActor in _agents:
-			if is_instance_valid(actor):
-				actor.tick_simulation(sim_dt, _agents, _coffee_spots)
+func _refresh_selected_agent_card() -> void:
+	if _selected_agent == null or not is_instance_valid(_selected_agent):
+		_hud.update_selected_agent({})
+		return
+	var room_meta: Dictionary = _get_room_meta(_selected_agent.sector_id)
+	_hud.update_selected_agent({
+		"id": _selected_agent.agent_id,
+		"name": _selected_agent.display_name,
+		"role": _selected_agent.role,
+		"sector_name": str(room_meta["name"]),
+		"tag": str(room_meta["tag"]),
+		"provider": _selected_agent.provider_id,
+		"status": _selected_agent.runtime_status,
+		"current_task": _selected_agent.current_task,
+		"last_update": _selected_agent.last_update,
+		"accent": room_meta["accent"] as Color,
+		"recent_logs": _selected_agent.recent_logs.duplicate(),
+	})
 
-	_desk_sync_accum += delta
-	if _desk_sync_accum >= 0.2:
-		_desk_sync_accum = 0.0
-		_sync_active_desks()
 
-	_hud_refresh_accum += delta
-	if _hud_refresh_accum >= 0.12:
-		_hud_refresh_accum = 0.0
+func _update_agent_badges() -> void:
+	if _camera == null or _hud == null:
+		return
+	var badges: Array[Dictionary] = []
+	for actor: AgentActor in _agents:
+		if not is_instance_valid(actor):
+			continue
+		var world_anchor: Vector3 = actor.get_badge_world_pos()
+		if _camera.is_position_behind(world_anchor):
+			continue
+		var screen_pos: Vector2 = _camera.unproject_position(world_anchor)
+		var room_meta: Dictionary = _get_room_meta(actor.sector_id)
+
+		var prio: int = 100
+		if actor.is_selected:
+			prio += 1000
+		elif actor.is_hovered:
+			prio += 600
+		match actor.runtime_status:
+			"error":
+				prio += 500
+			"waiting":
+				prio += 340
+			"working":
+				prio += 220
+			"idle":
+				prio += 120
+			"offline":
+				prio += 40
+		if not actor.get_bubble_text().is_empty():
+			prio += 260
+
+		badges.append({
+			"id": actor.agent_id,
+			"name": actor.display_name,
+			"tag": str(room_meta["tag"]),
+			"accent": room_meta["accent"] as Color,
+			"status": actor.runtime_status,
+			"status_text": actor.get_status_text(),
+			"bubble_text": actor.get_bubble_text(),
+			"bubble_warn": actor.is_bubble_warning(),
+			"screen_pos": screen_pos,
+			"is_selected": actor.is_selected,
+			"is_hovered": actor.is_hovered,
+			"priority": prio,
+		})
+	_hud.update_agent_badges(badges)
+
+
+func _on_demo_mode_toggled(enabled: bool) -> void:
+	if _provider == null:
+		return
+	_provider.set_demo_mode(enabled)
+	_sfx.play_click()
+	_poll_accum = 0.0
+	_sync_from_provider(false)
+	_hud.show_toast("Modo Exemplo ativado." if enabled else "Modo Exemplo desativado.", false)
+
+
+func _on_command_submitted(agent_id: String, command_text: String) -> void:
+	if _provider == null:
+		return
+	var result: Dictionary = _provider.send_command(agent_id, command_text)
+	var ok: bool = bool(result.get("ok", false))
+	var msg: String = str(result.get("message", "Comando enviado." if ok else "Falha ao enviar comando."))
+	if ok:
+		_sfx.play_click()
+		var actor: AgentActor = _find_agent_by_id(agent_id)
+		if actor != null:
+			actor.record_command(command_text)
+		_sync_desk_states()
 		_refresh_hud()
+		_update_agent_badges()
+	else:
+		_sfx.play_warning()
+	_hud.show_toast(msg, not ok)
 
-	_update_agent_badges()
-	_check_end_conditions()
+
+func _on_agent_selected_from_ui(agent_id: String) -> void:
+	var actor: AgentActor = _find_agent_by_id(agent_id)
+	if actor != null:
+		_select_agent(actor)
 
 
-func _run_opening_choreography() -> void:
-	if _agents.size() >= 1 and is_instance_valid(_agents[0]):
-		_agents[0].command_go_coffee(_coffee_spots)
-	if _agents.size() >= 3 and is_instance_valid(_agents[1]) and is_instance_valid(_agents[2]):
-		_agents[1].command_visit_agent(_agents[2])
+func _on_focus_agent_requested(agent_id: String) -> void:
+	var actor: AgentActor = _find_agent_by_id(agent_id)
+	if actor == null:
+		return
+	if _selected_agent != actor:
+		_select_agent(actor)
+	_target_cam_pos = Vector3(actor.position.x, 0.0, actor.position.z)
+	_clamp_camera_target()
+	_target_ortho_size = clampf(minf(_target_ortho_size, 13.5), MIN_ORTHO_SIZE, MAX_ORTHO_SIZE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key_ev: InputEventKey = event as InputEventKey
 		if key_ev.pressed and not key_ev.echo:
-			if _game_state == "start" or _game_state == "won" or _game_state == "lost":
-				if key_ev.is_action_pressed("confirm_action") or key_ev.is_action_pressed("coffee_bell"):
-					_start_game()
-					get_viewport().set_input_as_handled()
-					return
-			elif _game_state == "playing":
-				if key_ev.is_action_pressed("coffee_bell"):
-					_trigger_coffee_bell()
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.is_action_pressed("pause_toggle"):
-					_set_speed(0.0 if _speed_mult > 0.0 else _last_nonzero_speed)
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.is_action_pressed("toggle_speed"):
-					var next_spd: float = 2.0 if _speed_mult < 1.5 else (3.0 if _speed_mult < 2.5 else 1.0)
-					_set_speed(next_spd)
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.physical_keycode == KEY_1:
-					_set_speed(1.0)
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.physical_keycode == KEY_2:
-					_set_speed(2.0)
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.physical_keycode == KEY_3:
-					_set_speed(3.0)
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.is_action_pressed("cmd_coffee"):
-					_command_selected_coffee()
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.is_action_pressed("cmd_visit"):
-					_command_selected_visit()
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.is_action_pressed("cmd_work"):
-					_command_selected_work()
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.is_action_pressed("cancel_select"):
-					_clear_selection()
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.physical_keycode == KEY_EQUAL or key_ev.physical_keycode == KEY_KP_ADD:
-					_adjust_zoom(0.86)
-					get_viewport().set_input_as_handled()
-					return
-				elif key_ev.physical_keycode == KEY_MINUS or key_ev.physical_keycode == KEY_KP_SUBTRACT:
-					_adjust_zoom(1.16)
-					get_viewport().set_input_as_handled()
-					return
-
-	if _game_state != "playing":
-		return
+			if key_ev.is_action_pressed("cancel_select"):
+				_clear_selection()
+				get_viewport().set_input_as_handled()
+				return
+			elif key_ev.physical_keycode == KEY_EQUAL or key_ev.physical_keycode == KEY_KP_ADD:
+				_adjust_zoom(0.86)
+				get_viewport().set_input_as_handled()
+				return
+			elif key_ev.physical_keycode == KEY_MINUS or key_ev.physical_keycode == KEY_KP_SUBTRACT:
+				_adjust_zoom(1.16)
+				get_viewport().set_input_as_handled()
+				return
 
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
@@ -401,18 +509,6 @@ func _handle_world_click(screen_pos: Vector2) -> void:
 	if clicked_agent != null:
 		_select_agent(clicked_agent)
 		return
-
-	var ground_pos: Vector3 = _screen_to_ground(screen_pos)
-	if _selected_agent != null and is_instance_valid(_selected_agent):
-		var cafe_bounds: Rect2 = _world.get_cafe_bounds()
-		if cafe_bounds.has_point(Vector2(ground_pos.x, ground_pos.z)):
-			_command_selected_coffee()
-			return
-		var desk_dist: float = Vector2(ground_pos.x, ground_pos.z).distance_to(Vector2(_selected_agent.desk_pos.x, _selected_agent.desk_pos.z))
-		if desk_dist < 1.35:
-			_command_selected_work()
-			return
-
 	_clear_selection()
 
 
@@ -442,14 +538,6 @@ func _update_hover(screen_pos: Vector2) -> void:
 		_hovered_agent.is_hovered = true
 
 
-func _on_agent_badge_clicked(aid: String) -> void:
-	if _game_state != "playing":
-		return
-	var actor: AgentActor = _find_agent_by_id(aid)
-	if actor != null:
-		_select_agent(actor)
-
-
 func _select_agent(actor: AgentActor) -> void:
 	if _selected_agent != null and is_instance_valid(_selected_agent):
 		_selected_agent.is_selected = false
@@ -457,8 +545,9 @@ func _select_agent(actor: AgentActor) -> void:
 	_selected_agent.is_selected = true
 	_world.set_highlighted_room(actor.sector_id)
 	_sfx.play_click()
+	_refresh_roster()
 	_refresh_selected_agent_card()
-	print("selected=%s sector=%s state=%s" % [actor.agent_id, actor.sector_id, actor.state])
+	print("selected=%s sector=%s status=%s" % [actor.agent_id, actor.sector_id, actor.runtime_status])
 
 
 func _clear_selection() -> void:
@@ -466,278 +555,26 @@ func _clear_selection() -> void:
 		_selected_agent.is_selected = false
 	_selected_agent = null
 	_world.set_highlighted_room("")
+	_refresh_roster()
 	_hud.update_selected_agent({})
 
 
-func _command_selected_coffee() -> void:
-	if _selected_agent == null or not is_instance_valid(_selected_agent):
-		return
-	_selected_agent.command_go_coffee(_coffee_spots)
-	_sfx.play_coffee()
-	_refresh_selected_agent_card()
-	print("action=coffee agent=%s" % _selected_agent.agent_id)
-
-
-func _command_selected_visit() -> void:
-	if _selected_agent == null or not is_instance_valid(_selected_agent):
-		return
-	var target: AgentActor = _pick_best_colleague_for(_selected_agent)
-	if target != null:
-		_selected_agent.command_visit_agent(target)
-		_sfx.play_click()
-		_refresh_selected_agent_card()
-		print("action=visit agent=%s target=%s" % [_selected_agent.agent_id, target.agent_id])
-
-
-func _command_selected_work() -> void:
-	if _selected_agent == null or not is_instance_valid(_selected_agent):
-		return
-	_selected_agent.command_go_work()
-	_sfx.play_click()
-	_refresh_selected_agent_card()
-	print("action=work agent=%s" % _selected_agent.agent_id)
-
-
-func _pick_best_colleague_for(actor: AgentActor) -> AgentActor:
-	var friend_pool: Array[AgentActor] = []
-	var other_pool: Array[AgentActor] = []
-	for candidate: AgentActor in _agents:
-		if not is_instance_valid(candidate) or candidate == actor:
-			continue
-		if candidate.state == "burnout":
-			continue
-		if actor.friends.has(candidate.agent_id):
-			friend_pool.append(candidate)
-		else:
-			other_pool.append(candidate)
-	if not friend_pool.is_empty():
-		return friend_pool[randi_range(0, friend_pool.size() - 1)]
-	if not other_pool.is_empty():
-		return other_pool[randi_range(0, other_pool.size() - 1)]
-	return null
-
-
-func _set_speed(mult: float) -> void:
-	_speed_mult = clampf(mult, 0.0, 3.0)
-	if _speed_mult > 0.0:
-		_last_nonzero_speed = _speed_mult
-	_sfx.play_click()
-	_refresh_hud()
-	print("speed=%dx" % int(roundf(_speed_mult)))
-
-
-func _trigger_coffee_bell() -> void:
-	if _game_state != "playing" or _bell_cooldown > 0.05:
-		return
-	_bell_cooldown = COFFEE_BELL_COOLDOWN_SEC
-	_coffees += 1
-	_sfx.play_bell()
-	_world.trigger_coffee_bell_effect()
-	var bubble_budget: int = 4
-	for actor: AgentActor in _agents:
-		if is_instance_valid(actor):
-			var show_bubble: bool = (actor == _selected_agent or actor.state == "burnout" or actor.energy < 45.0)
-			if not show_bubble and bubble_budget > 0:
-				show_bubble = true
-				bubble_budget -= 1
-			actor.apply_coffee_boost(36.0, show_bubble)
-	_refresh_hud()
-	print("action=coffee_bell coffees=%d mood=%d" % [_coffees, _compute_team_mood()])
-
-
-func _on_agent_delivery(agent_id: String, _agent_name: String, _world_pos: Vector3) -> void:
-	if _game_state != "playing":
-		return
-	_deliveries += 1
-	_sfx.play_delivery()
-	_refresh_hud()
-	print("deliveries=%d/%d agent=%s mood=%d" % [_deliveries, OfficeData.GOAL_DELIVERIES, agent_id, _compute_team_mood()])
-
-
-func _on_agent_coffee(agent_id: String, _agent_name: String) -> void:
-	if _game_state != "playing":
-		return
-	_coffees += 1
-	_sfx.play_coffee()
-	print("coffee_taken=%s total=%d" % [agent_id, _coffees])
-
-
-func _on_agent_visit(agent_id: String, target_name: String) -> void:
-	if _game_state != "playing":
-		return
-	_visits += 1
-	print("visit_done=%s target=%s total=%d" % [agent_id, target_name, _visits])
-
-
-func _on_agent_burnout(agent_id: String, _agent_name: String) -> void:
-	if _game_state != "playing":
-		return
-	_sfx.play_warning()
-	print("burnout=%s active_burnouts=%d mood=%d" % [agent_id, _count_burnouts(), _compute_team_mood()])
-
-
-func _on_agent_chatter() -> void:
-	if _game_state == "playing":
-		_sfx.play_chatter()
-
-
-func _check_end_conditions() -> void:
-	if _agents.is_empty():
-		return
-	var burnouts: int = _count_burnouts()
-	var mood_pct: int = _compute_team_mood()
-
-	if burnouts >= OfficeData.MAX_BURNOUTS or mood_pct < 25:
-		_game_state = "lost"
-		_clear_selection()
-		_hud.update_agent_badges([])
-		_sfx.play_lose()
-		var reason: String = "Muitos agentes ficaram sem energia. Sirva mais café e pausas no próximo expediente!"
-		_hud.show_end_screen(false, _deliveries, _coffees, _visits, reason)
-		print("state=lost deliveries=%d burnouts=%d mood=%d" % [_deliveries, burnouts, mood_pct])
-		return
-
-	if _deliveries >= OfficeData.GOAL_DELIVERIES:
-		_game_state = "won"
-		_clear_selection()
-		_hud.update_agent_badges([])
-		_sfx.play_win()
-		var reason_goal: String = "Meta batida! Toda a equipe entregou bem e com café em dia."
-		_hud.show_end_screen(true, _deliveries, _coffees, _visits, reason_goal)
-		print("state=won deliveries=%d coffees=%d visits=%d mood=%d" % [_deliveries, _coffees, _visits, mood_pct])
-		return
-
-	if _elapsed_work_sec >= OfficeData.WORKDAY_DURATION_SEC:
-		_game_state = "won"
-		_clear_selection()
-		_hud.update_agent_badges([])
-		_sfx.play_win()
-		var reason_time: String = "18h! Fim do expediente no Escritório AI Native."
-		_hud.show_end_screen(true, _deliveries, _coffees, _visits, reason_time)
-		print("state=won deliveries=%d coffees=%d visits=%d mood=%d" % [_deliveries, _coffees, _visits, mood_pct])
-
-
-func _sync_active_desks() -> void:
-	var active_map: Dictionary = {}
-	for actor: AgentActor in _agents:
-		if is_instance_valid(actor):
-			active_map[actor.agent_id] = actor.is_at_desk_working()
-	_world.set_active_desks(active_map)
-
-
-func _refresh_hud() -> void:
-	var progress: float = clampf(_elapsed_work_sec / OfficeData.WORKDAY_DURATION_SEC, 0.0, 1.0)
-	var total_min: int = int(roundf(lerpf(OfficeData.WORKDAY_START_MIN, OfficeData.WORKDAY_END_MIN, progress)))
-	var hours: int = total_min / 60
-	var mins: int = total_min % 60
-	var time_str: String = "%02d:%02d" % [hours, mins]
-	_hud.update_top_bar(time_str, _deliveries, OfficeData.GOAL_DELIVERIES, _compute_team_mood(), _coffees, _visits, _speed_mult, _bell_cooldown)
-	_refresh_selected_agent_card()
-
-
-func _refresh_selected_agent_card() -> void:
-	if _selected_agent == null or not is_instance_valid(_selected_agent):
-		_hud.update_selected_agent({})
-		return
-	var sector_name: String = _selected_agent.sector_id.capitalize()
+func _get_room_meta(sector_id: String) -> Dictionary:
+	var sector_name: String = sector_id.capitalize()
 	var tag: String = "EQP"
 	var accent: Color = Color("#2a9df4")
-	if _room_map.has(_selected_agent.sector_id):
-		var room_dict: Dictionary = _room_map[_selected_agent.sector_id] as Dictionary
+	if _room_map.has(sector_id):
+		var room_dict: Dictionary = _room_map[sector_id] as Dictionary
 		sector_name = str(room_dict.get("name", sector_name))
 		tag = str(room_dict.get("tag", tag))
 		var raw_acc: Variant = room_dict.get("accent", accent)
 		if raw_acc is Color:
 			accent = raw_acc as Color
-	_hud.update_selected_agent({
-		"name": _selected_agent.display_name,
-		"role": _selected_agent.role,
-		"sector_name": sector_name,
+	return {
+		"name": sector_name,
 		"tag": tag,
-		"activity": _selected_agent.current_activity_label,
-		"energy": _selected_agent.energy,
-		"social": _selected_agent.social,
-		"focus": _selected_agent.focus,
 		"accent": accent,
-	})
-
-
-func _update_agent_badges() -> void:
-	if _camera == null or _game_state != "playing":
-		return
-	var badges: Array[Dictionary] = []
-	for actor: AgentActor in _agents:
-		if not is_instance_valid(actor):
-			continue
-		var world_anchor: Vector3 = actor.get_badge_world_pos()
-		if _camera.is_position_behind(world_anchor):
-			continue
-		var screen_pos: Vector2 = _camera.unproject_position(world_anchor)
-
-		var tag: String = "EQP"
-		var accent: Color = Color("#2a9df4")
-		if _room_map.has(actor.sector_id):
-			var room_dict: Dictionary = _room_map[actor.sector_id] as Dictionary
-			tag = str(room_dict.get("tag", tag))
-			var raw_acc: Variant = room_dict.get("accent", accent)
-			if raw_acc is Color:
-				accent = raw_acc as Color
-
-		var prio: int = int(actor.task_progress * 0.5)
-		if actor.is_selected:
-			prio += 1000
-		elif actor.is_hovered:
-			prio += 600
-		if actor.state == "burnout":
-			prio += 500
-		elif actor.state == "coffee" or actor.state == "chatting":
-			prio += 320
-		elif actor.state == "to_coffee" or actor.state == "to_visit":
-			prio += 240
-		if not actor.get_popup_text().is_empty():
-			prio += 380
-		if not actor.get_bubble_text().is_empty():
-			prio += 180
-
-		badges.append({
-			"id": actor.agent_id,
-			"name": actor.display_name,
-			"tag": tag,
-			"accent": accent,
-			"energy": actor.energy,
-			"mood": actor.get_mood(),
-			"status_text": actor.get_task_status_text(),
-			"bubble_text": actor.get_bubble_text(),
-			"bubble_warn": actor.is_bubble_warning(),
-			"popup_text": actor.get_popup_text(),
-			"screen_pos": screen_pos,
-			"is_selected": actor.is_selected,
-			"is_hovered": actor.is_hovered,
-			"priority": prio,
-		})
-	_hud.update_agent_badges(badges)
-
-
-func _compute_team_mood() -> int:
-	if _agents.is_empty():
-		return 100
-	var total: float = 0.0
-	var count: int = 0
-	for actor: AgentActor in _agents:
-		if is_instance_valid(actor):
-			total += actor.get_mood()
-			count += 1
-	if count == 0:
-		return 100
-	return clampi(int(roundf(total / float(count))), 0, 100)
-
-
-func _count_burnouts() -> int:
-	var count: int = 0
-	for actor: AgentActor in _agents:
-		if is_instance_valid(actor) and actor.state == "burnout":
-			count += 1
-	return count
+	}
 
 
 func _find_agent_by_id(aid: String) -> AgentActor:
@@ -747,8 +584,13 @@ func _find_agent_by_id(aid: String) -> AgentActor:
 	return null
 
 
+func _is_text_input_focused() -> bool:
+	var owner: Control = get_viewport().gui_get_focus_owner()
+	return owner is LineEdit or owner is TextEdit
+
+
 func _update_camera_motion(delta: float) -> void:
-	if _game_state == "playing":
+	if not _is_text_input_focused():
 		var input_2d: Vector2 = Vector2.ZERO
 		if Input.is_action_pressed("cam_left"):
 			input_2d.x -= 1.0
@@ -776,8 +618,7 @@ func _adjust_zoom(factor: float) -> void:
 
 
 func _on_viewport_resized() -> void:
-	if _game_state == "start":
-		_reset_camera_to_fit()
+	pass
 
 
 func _reset_camera_to_fit() -> void:

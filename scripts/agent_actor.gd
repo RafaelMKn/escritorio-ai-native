@@ -1,77 +1,39 @@
 class_name AgentActor
 extends Node3D
 
-signal delivery_completed(agent_id: String, agent_name: String, world_pos: Vector3)
-signal coffee_taken(agent_id: String, agent_name: String)
-signal visit_completed(agent_id: String, target_name: String)
-signal burnout_triggered(agent_id: String, agent_name: String)
-signal chatter_blip()
-
-const MOVE_SPEED: float = 3.2
-const ARRIVAL_EPSILON: float = 0.14
 const SEAT_OFFSET: Vector3 = Vector3(0.0, 0.0, -0.62)
-
-const VISIT_GREETINGS: Array[String] = [
-	"E aí, tudo certo?",
-	"Bora alinhar!",
-	"Viu o café?",
-	"Como tá o ritmo?"
-]
-const VISIT_REPLIES: Array[String] = [
-	"Tudo ótimo por aqui!",
-	"Bora! Já tô no gás!",
-	"Aquele café salvou!",
-	"Quase fechando aqui!"
-]
+const MAX_RECENT_LOGS: int = 12
 
 var agent_id: String = ""
 var display_name: String = ""
 var role: String = ""
-var sector_id: String = ""
-var task_label: String = "TAREFA"
+var sector_id: String = "lideranca"
 var desk_pos: Vector3 = Vector3.ZERO
 var seat_pos: Vector3 = Vector3.ZERO
 var shirt_color: Color = Color.WHITE
 var hair_color: Color = Color("#2b2623")
 var skin_color: Color = Color("#f0c29e")
-var friends: Array[String] = []
-var speech_lines: Array[String] = []
 
-var energy: float = 85.0
-var social: float = 80.0
-var focus: float = 78.0
-var task_progress: float = 0.0
-var state: String = "working" # working, to_coffee, coffee, to_visit, chatting, to_desk, burnout
+var runtime_status: String = "idle" # working, idle, waiting, error, offline
+var current_task: String = ""
+var last_update: String = "agora"
+var provider_id: String = "openbot_local"
+var recent_logs: Array[String] = []
+
 var is_selected: bool = false
 var is_hovered: bool = false
-var current_activity_label: String = "Trabalhando"
-var workload_rate: float = 1.0
-var visit_target_name: String = ""
 
 var _room_map: Dictionary = {}
 var _rooms: Array[Dictionary] = []
-var _path: Array[Vector3] = []
-var _visit_target: Node3D = null
-var _state_timer: float = 0.0
-var _work_chatter_timer: float = 10.0
-var _social_cooldown: float = 6.0
-var _low_energy_rolled: bool = false
-var _low_energy_nag_timer: float = 0.0
 
 var _visual_time: float = 0.0
 var _anim_phase: float = 0.0
-var _walk_cycle: float = 0.0
-var _is_moving: bool = false
 var _target_yaw: float = 0.0
+var _command_feedback_timer: float = 0.0
 
 var _bubble_text: String = ""
 var _bubble_timer: float = 0.0
-var _bubble_duration: float = 2.5
 var _bubble_is_warning: bool = false
-var _pending_reply_text: String = ""
-var _pending_reply_timer: float = 0.0
-var _popup_text: String = ""
-var _popup_timer: float = 0.0
 
 # 3D rig references
 var _mesh_built: bool = false
@@ -82,10 +44,9 @@ var _left_leg_pivot: Node3D = null
 var _right_leg_pivot: Node3D = null
 var _left_arm_pivot: Node3D = null
 var _right_arm_pivot: Node3D = null
-var _coffee_mug: Node3D = null
 var _selection_ring: MeshInstance3D = null
 
-# Reusable materials for clean color updates
+# Reusable materials for clean color & offline dimming updates
 var _shirt_mat: StandardMaterial3D = null
 var _hair_mat: StandardMaterial3D = null
 var _skin_mat: StandardMaterial3D = null
@@ -98,6 +59,13 @@ var _ring_mat: StandardMaterial3D = null
 
 func _process(delta: float) -> void:
 	_visual_time += delta
+	if _bubble_timer > 0.0:
+		_bubble_timer = maxf(0.0, _bubble_timer - delta)
+		if _bubble_timer <= 0.0:
+			_bubble_text = ""
+			_bubble_is_warning = false
+	if _command_feedback_timer > 0.0:
+		_command_feedback_timer = maxf(0.0, _command_feedback_timer - delta)
 	_update_visuals(delta)
 
 
@@ -109,9 +77,6 @@ func setup(info: Dictionary, room_map_ref: Dictionary, rooms_ref: Array[Dictiona
 	display_name = str(info.get("name", "Agente"))
 	role = str(info.get("role", ""))
 	sector_id = str(info.get("sector", "lideranca"))
-
-	var raw_task: String = str(info.get("task_label", "TAREFA")).strip_edges()
-	task_label = raw_task if not raw_task.is_empty() else "TAREFA"
 
 	var raw_desk: Variant = info.get("desk_pos", Vector3.ZERO)
 	if raw_desk is Vector3:
@@ -131,540 +96,149 @@ func setup(info: Dictionary, room_map_ref: Dictionary, rooms_ref: Array[Dictiona
 	if raw_skin is Color:
 		skin_color = raw_skin as Color
 
-	friends.clear()
-	var raw_friends: Variant = info.get("friends", [])
-	if raw_friends is Array:
-		var friend_list: Array = raw_friends as Array
-		for item: Variant in friend_list:
-			friends.append(str(item))
-
-	speech_lines.clear()
-	var raw_lines: Variant = info.get("lines", [])
-	if raw_lines is Array:
-		var line_list: Array = raw_lines as Array
-		for item: Variant in line_list:
-			speech_lines.append(str(item))
-
 	seat_pos = desk_pos + SEAT_OFFSET
 	position = seat_pos
 	rotation = Vector3.ZERO
 	_target_yaw = 0.0
+	_anim_phase = randf_range(0.0, TAU)
+	_bubble_text = ""
+	_bubble_timer = 0.0
+	_bubble_is_warning = false
+	_command_feedback_timer = 0.0
+	recent_logs.clear()
 
 	if not _mesh_built:
 		_build_character_mesh()
 		_mesh_built = true
-	_apply_character_colors()
 
-	energy = randf_range(68.0, 96.0)
-	social = randf_range(64.0, 95.0)
-	focus = randf_range(72.0, 95.0)
-
-	var is_working_now: bool = bool(info.get("working_now", false))
-	if is_working_now:
-		task_progress = randf_range(76.0, 88.0)
-		workload_rate = randf_range(1.22, 1.45)
-	else:
-		task_progress = randf_range(4.0, 52.0)
-		workload_rate = randf_range(0.95, 1.20)
-
-	state = "working"
-	current_activity_label = "Trabalhando"
-	visit_target_name = ""
-	_visit_target = null
-	_path.clear()
-	_state_timer = 0.0
-	_work_chatter_timer = randf_range(6.0, 22.0)
-	_social_cooldown = randf_range(5.0, 12.0)
-	_low_energy_rolled = false
-	_low_energy_nag_timer = 0.0
-	_anim_phase = randf_range(0.0, TAU)
-	_walk_cycle = 0.0
-	_is_moving = false
-	_bubble_text = ""
-	_bubble_timer = 0.0
-	_bubble_is_warning = false
-	_pending_reply_text = ""
-	_pending_reply_timer = 0.0
-	_popup_text = ""
-	_popup_timer = 0.0
-
+	apply_runtime_state(info)
 	_update_visuals(0.016)
 
 
-func tick_simulation(dt: float, all_agents: Array, coffee_spots: Array[Vector3]) -> void:
-	if dt <= 0.0:
+func apply_runtime_state(info: Dictionary) -> void:
+	var prev_status: String = runtime_status
+
+	var raw_name: String = str(info.get("name", "")).strip_edges()
+	if not raw_name.is_empty():
+		display_name = raw_name
+
+	var raw_role: String = str(info.get("role", "")).strip_edges()
+	if not raw_role.is_empty():
+		role = raw_role
+
+	var raw_sector: String = str(info.get("sector", "")).strip_edges()
+	if not raw_sector.is_empty():
+		sector_id = raw_sector
+
+	var raw_status: String = str(info.get("status", ""))
+	var working_fallback: bool = bool(info.get("working_now", false))
+	runtime_status = AgentProvider.normalize_status(raw_status, working_fallback)
+
+	var raw_task: String = str(info.get("current_task", "")).strip_edges()
+	if raw_task.is_empty():
+		raw_task = str(info.get("task_label", "")).strip_edges()
+	current_task = raw_task
+
+	var raw_update: String = str(info.get("last_update", "")).strip_edges()
+	if not raw_update.is_empty():
+		last_update = raw_update
+
+	var raw_provider: String = str(info.get("provider", "")).strip_edges()
+	if not raw_provider.is_empty():
+		provider_id = raw_provider
+
+	var raw_logs: Variant = info.get("recent_logs", null)
+	if raw_logs is Array:
+		var incoming: Array[String] = []
+		for item: Variant in raw_logs as Array:
+			var entry: String = str(item).strip_edges()
+			if not entry.is_empty():
+				incoming.append(entry)
+		if not incoming.is_empty():
+			recent_logs = incoming
+			_trim_logs()
+
+	if prev_status != runtime_status and _visual_time > 0.25:
+		_append_log("Status: %s" % get_status_label())
+		if runtime_status == "error":
+			_show_bubble("Atenção: erro!", 3.2, true)
+		elif runtime_status == "waiting":
+			_show_bubble("Aguardando entrada", 2.8, false)
+
+	_apply_character_colors()
+
+
+func record_command(cmd_text: String) -> void:
+	var clean: String = cmd_text.strip_edges()
+	if clean.is_empty():
 		return
-
-	_is_moving = false
-
-	if _bubble_timer > 0.0:
-		_bubble_timer = maxf(0.0, _bubble_timer - dt)
-		if _bubble_timer <= 0.0:
-			_bubble_text = ""
-			_bubble_is_warning = false
-
-	if _popup_timer > 0.0:
-		_popup_timer = maxf(0.0, _popup_timer - dt)
-		if _popup_timer <= 0.0:
-			_popup_text = ""
-
-	if _pending_reply_timer > 0.0:
-		_pending_reply_timer = maxf(0.0, _pending_reply_timer - dt)
-		if _pending_reply_timer <= 0.0 and not _pending_reply_text.is_empty():
-			var reply_line: String = _pending_reply_text
-			_pending_reply_text = ""
-			if state != "burnout":
-				_show_bubble(reply_line, 2.5, false)
-
-	if _social_cooldown > 0.0:
-		_social_cooldown = maxf(0.0, _social_cooldown - dt)
-
-	match state:
-		"working":
-			_tick_working(dt, all_agents, coffee_spots)
-		"to_coffee":
-			_tick_to_coffee(dt)
-		"coffee":
-			_tick_coffee(dt)
-		"to_visit":
-			_tick_to_visit(dt)
-		"chatting":
-			_tick_chatting(dt)
-		"to_desk":
-			_tick_to_desk(dt)
-		"burnout":
-			_tick_burnout(dt)
-		_:
-			state = "working"
-			current_activity_label = "Trabalhando"
-
-
-func command_go_coffee(coffee_spots: Array[Vector3]) -> void:
-	var spots: Array[Vector3] = coffee_spots
-	if spots.is_empty():
-		spots = OfficeData.get_coffee_spots()
-	if spots.is_empty():
-		return
-
-	var spot_idx: int = (absi(agent_id.hash()) + randi_range(0, maxi(0, spots.size() - 1))) % spots.size()
-	var base_spot: Vector3 = spots[spot_idx]
-	var jitter: Vector3 = Vector3(randf_range(-0.22, 0.22), 0.0, randf_range(-0.22, 0.22))
-	var chosen_spot: Vector3 = _clamp_to_room(base_spot + jitter, "cafe", 0.45)
-
-	var was_burnout: bool = (state == "burnout")
-	if was_burnout:
-		energy = maxf(energy, 10.0)
-		_show_bubble("Ufa, indo pro café!", 2.8, false)
-
-	_visit_target = null
-	visit_target_name = ""
-	var current_room: String = OfficeData.find_room_at(position, _rooms)
-	_path = OfficeData.build_path(position, current_room, chosen_spot, "cafe", _room_map)
-	state = "to_coffee"
-	current_activity_label = "Indo pegar café"
-	_low_energy_rolled = true
-
-
-func command_visit_agent(target: Node3D) -> void:
-	if target == null or not is_instance_valid(target) or target == self:
-		return
-	if not (target is AgentActor):
-		return
-
-	var target_actor: AgentActor = target as AgentActor
-	if state == "burnout":
-		energy = maxf(energy, 12.0)
-
-	var side_x: float = 1.15
-	if target_actor.desk_pos.x + 1.15 > 10.6:
-		side_x = -1.15
-	elif _room_map.has(target_actor.sector_id):
-		var room_data: Variant = _room_map[target_actor.sector_id]
-		if room_data is Dictionary:
-			var room_dict: Dictionary = room_data as Dictionary
-			var raw_bounds: Variant = room_dict.get("bounds", Rect2())
-			if raw_bounds is Rect2:
-				var bounds: Rect2 = raw_bounds as Rect2
-				if target_actor.desk_pos.x + 1.15 > bounds.end.x - 0.35:
-					side_x = -1.15
-
-	var raw_stand: Vector3 = target_actor.desk_pos + Vector3(side_x, 0.0, -0.15)
-	var stand_pos: Vector3 = _clamp_to_room(raw_stand, target_actor.sector_id, 0.45)
-	var current_room: String = OfficeData.find_room_at(position, _rooms)
-
-	_path = OfficeData.build_path(position, current_room, stand_pos, target_actor.sector_id, _room_map)
-	_visit_target = target_actor
-	visit_target_name = target_actor.display_name
-	state = "to_visit"
-	current_activity_label = "Visitando " + visit_target_name
-
-
-func command_go_work() -> void:
-	_visit_target = null
-	visit_target_name = ""
-
-	if position.distance_to(seat_pos) <= 0.25:
-		position = seat_pos
-		_path.clear()
-		state = "working"
-		current_activity_label = "Trabalhando"
-		_target_yaw = 0.0
-		return
-
-	var current_room: String = OfficeData.find_room_at(position, _rooms)
-	_path = OfficeData.build_path(position, current_room, seat_pos, sector_id, _room_map)
-	state = "to_desk"
-	current_activity_label = "Voltando à mesa"
-
-
-func apply_coffee_boost(amount: float, show_bubble: bool = true) -> void:
-	var was_burnout: bool = (state == "burnout")
-	energy = minf(100.0, energy + amount)
-	focus = minf(100.0, focus + amount * 0.5)
-	social = minf(100.0, social + amount * 0.35)
-	_low_energy_rolled = false
-	_low_energy_nag_timer = 0.0
-
-	if was_burnout:
-		if position.distance_to(seat_pos) <= 0.45:
-			position = seat_pos
-			_path.clear()
-			state = "working"
-			current_activity_label = "Trabalhando"
-			_target_yaw = 0.0
-		else:
-			command_go_work()
-		if show_bubble:
-			_show_bubble("Valeu pelo café!", 2.8, false)
-	elif show_bubble:
-		_show_bubble("Café quentinho!", 2.2, false)
-
-	if show_bubble or was_burnout:
-		_spawn_popup("+Café!")
-
-
-func receive_chat_reply(line: String) -> void:
-	if state == "burnout":
-		return
-	_pending_reply_text = line
-	_pending_reply_timer = 1.25
-
-
-func get_mood() -> float:
-	return clampf(energy * 0.45 + social * 0.30 + focus * 0.25, 0.0, 100.0)
-
-
-func is_at_desk_working() -> bool:
-	return state == "working" and position.distance_to(seat_pos) < 0.45
+	var now: Dictionary = Time.get_time_dict_from_system()
+	var stamp: String = "%02d:%02d" % [int(now.get("hour", 0)), int(now.get("minute", 0))]
+	_append_log("[%s] Comando: %s" % [stamp, clean])
+	current_task = clean
+	last_update = "agora"
+	if runtime_status == "idle" or runtime_status == "waiting":
+		runtime_status = "working"
+		_apply_character_colors()
+	var short_text: String = clean if clean.length() <= 30 else (clean.substr(0, 27) + "...")
+	_show_bubble(short_text, 3.2, false)
+	_command_feedback_timer = 1.6
 
 
 func get_badge_world_pos() -> Vector3:
-	return global_position + Vector3(0.0, 1.95, 0.0)
-
-
-func get_task_status_text() -> String:
-	match state:
-		"working":
-			return "%s (%d%%)" % [task_label, clampi(int(task_progress), 0, 100)]
-		"to_coffee":
-			return "INDO PRO CAFÉ"
-		"coffee":
-			return "TOMANDO CAFÉ"
-		"to_visit":
-			return "VISITANDO " + visit_target_name.to_upper()
-		"chatting":
-			return "CONVERSANDO"
-		"to_desk":
-			return "VOLTANDO À MESA"
-		"burnout":
-			return "PRECISA DE CAFÉ!"
-		_:
-			return "%s (%d%%)" % [task_label, clampi(int(task_progress), 0, 100)]
+	return global_position + Vector3(0.0, 2.05, 0.0)
 
 
 func get_bubble_text() -> String:
-	if _bubble_timer > 0.0:
-		return _bubble_text
-	return ""
+	return _bubble_text
 
 
 func is_bubble_warning() -> bool:
-	return _bubble_timer > 0.0 and _bubble_is_warning
+	return _bubble_is_warning or runtime_status == "error"
 
 
-func get_popup_text() -> String:
-	if _popup_timer > 0.0:
-		return _popup_text
-	return ""
+func get_status_label() -> String:
+	match runtime_status:
+		"working":
+			return "Em execução"
+		"idle":
+			return "Livre"
+		"waiting":
+			return "Aguardando"
+		"error":
+			return "Erro"
+		"offline":
+			return "Offline"
+		_:
+			return "Livre"
 
 
-func _tick_working(dt: float, all_agents: Array, coffee_spots: Array[Vector3]) -> void:
-	current_activity_label = "Trabalhando"
+func get_status_text() -> String:
+	if runtime_status == "offline":
+		return "Offline"
+	if not current_task.is_empty():
+		return current_task if current_task.length() <= 28 else (current_task.substr(0, 25) + "...")
+	return get_status_label()
 
-	if position.distance_to(seat_pos) > 0.06:
-		var diff: Vector3 = seat_pos - position
-		if Vector2(diff.x, diff.z).length() > 0.02:
-			_target_yaw = atan2(diff.x, diff.z)
-		position = position.move_toward(seat_pos, MOVE_SPEED * dt)
-		position.y = 0.0
-		_is_moving = true
-		_walk_cycle += dt * 10.5
-	else:
-		position = seat_pos
-		_target_yaw = 0.0
 
-	var mood: float = get_mood()
-	var mood_factor: float = clampf(0.55 + (mood / 100.0) * 0.70, 0.45, 1.25)
-
-	task_progress += 2.3 * workload_rate * mood_factor * dt
-	energy = maxf(0.0, energy - 2.3 * workload_rate * dt)
-	social = maxf(0.0, social - 1.65 * dt)
-
-	if energy < 35.0 or social < 35.0:
-		focus = maxf(12.0, focus - 1.15 * dt)
-	else:
-		focus = minf(100.0, focus + 0.30 * dt)
-
-	if task_progress >= 100.0:
-		task_progress = 0.0
-		focus = minf(100.0, focus + 7.0)
-		delivery_completed.emit(agent_id, display_name, global_position)
-		_spawn_popup("+1 Entrega!")
-		_show_bubble(_pick_speech_line("Entrega pronta!"), 3.0, false)
-
-	if energy <= 2.0:
-		state = "burnout"
-		current_activity_label = "Burnout (Exausto!)"
-		_path.clear()
-		_visit_target = null
-		visit_target_name = ""
-		_low_energy_nag_timer = 4.5
-		_target_yaw = 0.0
-		_show_bubble("Exausto! Café!", 4.2, true)
-		burnout_triggered.emit(agent_id, display_name)
+func _append_log(line: String) -> void:
+	if line.is_empty():
 		return
-
-	if energy >= 38.0:
-		_low_energy_rolled = false
-
-	if energy < 32.0:
-		if not _low_energy_rolled:
-			_low_energy_rolled = true
-			if randf() < 0.72:
-				command_go_coffee(coffee_spots)
-				return
-			else:
-				_show_bubble("Preciso de café!", 3.2, true)
-				_low_energy_nag_timer = 5.2
-		else:
-			_low_energy_nag_timer -= dt
-			if _low_energy_nag_timer <= 0.0:
-				_low_energy_nag_timer = 5.2
-				_show_bubble("Preciso de café!", 3.0, true)
-	elif social < 34.0 and energy > 40.0 and _social_cooldown <= 0.0:
-		var colleague: AgentActor = _find_visit_candidate(all_agents)
-		if colleague != null:
-			_social_cooldown = 16.0
-			command_visit_agent(colleague)
-			return
-		_social_cooldown = 4.5
-
-	_work_chatter_timer -= dt
-	if _work_chatter_timer <= 0.0:
-		_work_chatter_timer = randf_range(14.0, 28.0)
-		if _bubble_timer <= 0.0 and not speech_lines.is_empty():
-			_show_bubble(_pick_speech_line(""), 2.8, false)
+	recent_logs.append(line)
+	_trim_logs()
 
 
-func _tick_to_coffee(dt: float) -> void:
-	current_activity_label = "Indo pegar café"
-	energy = maxf(energy, 4.0)
-	var arrived: bool = _advance_path(dt)
-	if arrived:
-		state = "coffee"
-		_state_timer = randf_range(3.9, 4.5)
-		current_activity_label = "Tomando café"
-		_show_bubble("Café fresquinho!", 2.8, false)
-
-
-func _tick_coffee(dt: float) -> void:
-	current_activity_label = "Tomando café"
-	energy = minf(100.0, energy + 16.0 * dt)
-	social = minf(100.0, social + 6.0 * dt)
-	focus = minf(100.0, focus + 5.0 * dt)
-	_state_timer -= dt
-
-	if energy >= 95.0 or _state_timer <= 0.0:
-		_low_energy_rolled = false
-		coffee_taken.emit(agent_id, display_name)
-		_spawn_popup("+Energia!")
-		command_go_work()
-
-
-func _tick_to_visit(dt: float) -> void:
-	current_activity_label = "Visitando " + visit_target_name
-	if _visit_target == null or not is_instance_valid(_visit_target):
-		command_go_work()
-		return
-
-	var arrived: bool = _advance_path(dt)
-	if arrived:
-		if _visit_target == null or not is_instance_valid(_visit_target):
-			command_go_work()
-			return
-		state = "chatting"
-		_state_timer = randf_range(3.3, 3.9)
-		current_activity_label = "Conversando com " + visit_target_name
-		_face_node(_visit_target)
-		chatter_blip.emit()
-
-		var greeting: String = VISIT_GREETINGS[randi_range(0, VISIT_GREETINGS.size() - 1)]
-		_show_bubble(greeting, 1.35, false)
-
-		if _visit_target is AgentActor:
-			var target_actor: AgentActor = _visit_target as AgentActor
-			var reply: String = VISIT_REPLIES[randi_range(0, VISIT_REPLIES.size() - 1)]
-			target_actor.receive_chat_reply(reply)
-
-
-func _tick_chatting(dt: float) -> void:
-	current_activity_label = "Conversando com " + visit_target_name
-	social = minf(100.0, social + 15.0 * dt)
-	focus = minf(100.0, focus + 4.0 * dt)
-
-	if _visit_target != null and is_instance_valid(_visit_target):
-		_face_node(_visit_target)
-		if _visit_target is AgentActor:
-			var colleague: AgentActor = _visit_target as AgentActor
-			colleague.social = minf(100.0, colleague.social + 10.0 * dt)
-
-	_state_timer -= dt
-	if _state_timer <= 0.0:
-		var done_name: String = visit_target_name
-		_visit_target = null
-		visit_target_name = ""
-		visit_completed.emit(agent_id, done_name)
-		_spawn_popup("+Social!")
-		command_go_work()
-
-
-func _tick_to_desk(dt: float) -> void:
-	current_activity_label = "Voltando à mesa"
-	var arrived: bool = _advance_path(dt)
-	if arrived:
-		position = seat_pos
-		_target_yaw = 0.0
-		state = "working"
-		current_activity_label = "Trabalhando"
-
-
-func _tick_burnout(dt: float) -> void:
-	current_activity_label = "Burnout (Exausto!)"
-	_target_yaw = 0.0
-	_low_energy_nag_timer -= dt
-	if _low_energy_nag_timer <= 0.0 and _bubble_timer <= 0.0:
-		_low_energy_nag_timer = 4.5
-		_show_bubble("Exausto! Café!", 3.8, true)
-
-
-func _advance_path(dt: float) -> bool:
-	if _path.is_empty():
-		return true
-
-	var step: float = MOVE_SPEED * dt
-	while not _path.is_empty() and step > 0.0:
-		var next_pt: Vector3 = _path[0]
-		var target_pt: Vector3 = Vector3(next_pt.x, 0.0, next_pt.z)
-		var cur_pt: Vector3 = Vector3(position.x, 0.0, position.z)
-		var diff: Vector3 = target_pt - cur_pt
-		var dist: float = diff.length()
-		if dist > 0.01:
-			_target_yaw = atan2(diff.x, diff.z)
-
-		if dist <= ARRIVAL_EPSILON or dist <= step:
-			position = target_pt
-			step -= dist
-			_path.remove_at(0)
-		else:
-			position = cur_pt + (diff / dist) * step
-			step = 0.0
-
-	position.y = 0.0
-	_is_moving = true
-	_walk_cycle += dt * 11.5
-	return _path.is_empty()
-
-
-func _face_node(target_node: Node3D) -> void:
-	if target_node == null or not is_instance_valid(target_node):
-		return
-	var diff: Vector3 = target_node.position - position
-	if Vector2(diff.x, diff.z).length() > 0.04:
-		_target_yaw = atan2(diff.x, diff.z)
-
-
-func _find_visit_candidate(all_agents: Array) -> AgentActor:
-	var friend_candidates: Array[AgentActor] = []
-	var other_candidates: Array[AgentActor] = []
-
-	for item: Variant in all_agents:
-		if not (item is AgentActor):
-			continue
-		var candidate: AgentActor = item as AgentActor
-		if not is_instance_valid(candidate) or candidate == self:
-			continue
-		if candidate.state != "working":
-			continue
-		if friends.has(candidate.agent_id):
-			friend_candidates.append(candidate)
-		else:
-			other_candidates.append(candidate)
-
-	if not friend_candidates.is_empty():
-		return friend_candidates[randi_range(0, friend_candidates.size() - 1)]
-	if not other_candidates.is_empty():
-		return other_candidates[randi_range(0, other_candidates.size() - 1)]
-	return null
-
-
-func _clamp_to_room(pt: Vector3, room_id: String, margin: float) -> Vector3:
-	if not _room_map.has(room_id):
-		return Vector3(pt.x, 0.0, pt.z)
-	var room_data: Variant = _room_map[room_id]
-	if not (room_data is Dictionary):
-		return Vector3(pt.x, 0.0, pt.z)
-	var room_dict: Dictionary = room_data as Dictionary
-	var raw_bounds: Variant = room_dict.get("bounds", Rect2())
-	if not (raw_bounds is Rect2):
-		return Vector3(pt.x, 0.0, pt.z)
-	var bounds: Rect2 = raw_bounds as Rect2
-	var min_x: float = bounds.position.x + margin
-	var max_x: float = maxf(min_x, bounds.end.x - margin)
-	var min_z: float = bounds.position.y + margin
-	var max_z: float = maxf(min_z, bounds.end.y - margin)
-	return Vector3(clampf(pt.x, min_x, max_x), 0.0, clampf(pt.z, min_z, max_z))
-
-
-func _pick_speech_line(fallback: String) -> String:
-	if speech_lines.is_empty():
-		return fallback
-	return speech_lines[randi_range(0, speech_lines.size() - 1)]
+func _trim_logs() -> void:
+	while recent_logs.size() > MAX_RECENT_LOGS:
+		recent_logs.remove_at(0)
 
 
 func _show_bubble(text: String, duration: float, is_warning: bool) -> void:
 	if text.is_empty():
 		return
 	_bubble_text = text
-	_bubble_duration = maxf(0.5, duration)
-	_bubble_timer = _bubble_duration
+	_bubble_timer = maxf(0.5, duration)
 	_bubble_is_warning = is_warning
-
-
-func _spawn_popup(text: String) -> void:
-	if text.is_empty():
-		return
-	_popup_text = text
-	_popup_timer = 1.65
 
 
 func _build_character_mesh() -> void:
@@ -676,7 +250,7 @@ func _build_character_mesh() -> void:
 	_collar_mat = _make_mat(Color("#f4f6fa"), 0.65)
 	_eye_mat = _make_mat(Color("#1a1e28"), 0.30)
 
-	# Floor selection / hover / burnout indicator ring (no 3D Plumbob)
+	# Floor selection / hover / runtime alert indicator ring
 	_ring_mat = StandardMaterial3D.new()
 	_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -764,12 +338,6 @@ func _build_character_mesh() -> void:
 	_torso_pivot.add_child(_left_arm_pivot)
 	_torso_pivot.add_child(_right_arm_pivot)
 
-	# Cute coffee mug attached to right hand (shown during "coffee" state)
-	_coffee_mug = _build_coffee_mug()
-	_coffee_mug.position = Vector3(0.0, -0.36, 0.085)
-	_coffee_mug.visible = false
-	_right_arm_pivot.add_child(_coffee_mug)
-
 	# Head pivot on top of torso
 	_head_pivot = Node3D.new()
 	_head_pivot.name = "HeadPivot"
@@ -805,7 +373,7 @@ func _build_character_mesh() -> void:
 	head_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_head_pivot.add_child(head_mi)
 
-	# Cute dark eye dots facing +Z
+	# Eye dots facing +Z
 	var eye_mesh: SphereMesh = SphereMesh.new()
 	eye_mesh.radius = 0.026
 	eye_mesh.height = 0.052
@@ -828,7 +396,7 @@ func _build_character_mesh() -> void:
 	right_eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_head_pivot.add_child(right_eye)
 
-	# Stylized sculpted hair cap (crown + front tuft + back volume)
+	# Stylized sculpted hair cap
 	var crown_mesh: SphereMesh = SphereMesh.new()
 	crown_mesh.radius = 0.246
 	crown_mesh.height = 0.492
@@ -945,58 +513,6 @@ func _build_arm(pivot_name: String, pivot_pos: Vector3) -> Node3D:
 	return pivot
 
 
-func _build_coffee_mug() -> Node3D:
-	var mug_root: Node3D = Node3D.new()
-	mug_root.name = "CoffeeMug"
-
-	var ceramic_mat: StandardMaterial3D = _make_mat(Color("#faf6ef"), 0.35)
-	var coffee_mat: StandardMaterial3D = _make_mat(Color("#472613"), 0.25)
-
-	var body_mesh: CylinderMesh = CylinderMesh.new()
-	body_mesh.top_radius = 0.056
-	body_mesh.bottom_radius = 0.048
-	body_mesh.height = 0.115
-	body_mesh.radial_segments = 14
-
-	var body_mi: MeshInstance3D = MeshInstance3D.new()
-	body_mi.name = "MugBody"
-	body_mi.mesh = body_mesh
-	body_mi.material_override = ceramic_mat
-	body_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	mug_root.add_child(body_mi)
-
-	var top_mesh: CylinderMesh = CylinderMesh.new()
-	top_mesh.top_radius = 0.046
-	top_mesh.bottom_radius = 0.046
-	top_mesh.height = 0.012
-	top_mesh.radial_segments = 14
-
-	var coffee_mi: MeshInstance3D = MeshInstance3D.new()
-	coffee_mi.name = "CoffeeLiquid"
-	coffee_mi.mesh = top_mesh
-	coffee_mi.material_override = coffee_mat
-	coffee_mi.position = Vector3(0.0, 0.054, 0.0)
-	coffee_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mug_root.add_child(coffee_mi)
-
-	var handle_mesh: TorusMesh = TorusMesh.new()
-	handle_mesh.inner_radius = 0.016
-	handle_mesh.outer_radius = 0.030
-	handle_mesh.rings = 12
-	handle_mesh.ring_segments = 8
-
-	var handle_mi: MeshInstance3D = MeshInstance3D.new()
-	handle_mi.name = "MugHandle"
-	handle_mi.mesh = handle_mesh
-	handle_mi.material_override = ceramic_mat
-	handle_mi.position = Vector3(-0.056, 0.0, 0.0)
-	handle_mi.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-	handle_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mug_root.add_child(handle_mi)
-
-	return mug_root
-
-
 func _make_mat(color: Color, roughness_val: float) -> StandardMaterial3D:
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.albedo_color = color
@@ -1006,12 +522,20 @@ func _make_mat(color: Color, roughness_val: float) -> StandardMaterial3D:
 
 
 func _apply_character_colors() -> void:
+	var is_offline: bool = (runtime_status == "offline")
+	var dim_tint: Color = Color("#7d8594")
+	var dim_amt: float = 0.62 if is_offline else 0.0
+
 	if _shirt_mat != null:
-		_shirt_mat.albedo_color = shirt_color
+		_shirt_mat.albedo_color = shirt_color.lerp(dim_tint, dim_amt)
 	if _hair_mat != null:
-		_hair_mat.albedo_color = hair_color
+		_hair_mat.albedo_color = hair_color.lerp(dim_tint, dim_amt * 0.85)
 	if _skin_mat != null:
-		_skin_mat.albedo_color = skin_color
+		_skin_mat.albedo_color = skin_color.lerp(dim_tint, dim_amt * 0.75)
+	if _pants_mat != null:
+		_pants_mat.albedo_color = Color("#2c3240").lerp(dim_tint, dim_amt * 0.5)
+	if _collar_mat != null:
+		_collar_mat.albedo_color = Color("#f4f6fa").lerp(dim_tint, dim_amt * 0.7)
 
 
 func _update_visuals(delta: float) -> void:
@@ -1021,27 +545,42 @@ func _update_visuals(delta: float) -> void:
 	var t: float = _visual_time
 	var blend: float = minf(1.0, 12.0 * maxf(delta, 0.001))
 
-	# Smooth yaw rotation
 	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, 10.0 * maxf(delta, 0.001)))
 
-	# Floor selection / hover / burnout ring
+	# Floor ring reflects runtime alerts, command feedback, selection, and hover
 	if _selection_ring != null and _ring_mat != null:
-		if state == "burnout":
-			var pulse: float = 0.5 + 0.5 * sin(t * 7.0)
-			var ring_s: float = (1.12 if is_selected else 1.0) + pulse * 0.14
+		if _command_feedback_timer > 0.0:
+			var pulse_cmd: float = 0.5 + 0.5 * sin(t * 14.0)
+			var ring_cmd: float = 1.08 + pulse_cmd * 0.16
 			_selection_ring.visible = true
-			_selection_ring.scale = Vector3(ring_s, 0.14, ring_s)
-			var col: Color = Color("#f05454")
-			col.a = 0.62 + pulse * 0.34
-			_ring_mat.albedo_color = col
+			_selection_ring.scale = Vector3(ring_cmd, 0.14, ring_cmd)
+			var col_cmd: Color = Color("#25b884")
+			col_cmd.a = 0.72 + pulse_cmd * 0.25
+			_ring_mat.albedo_color = col_cmd
+		elif runtime_status == "error":
+			var pulse_err: float = 0.5 + 0.5 * sin(t * 7.5)
+			var ring_err: float = (1.12 if is_selected else 1.02) + pulse_err * 0.14
+			_selection_ring.visible = true
+			_selection_ring.scale = Vector3(ring_err, 0.14, ring_err)
+			var col_err: Color = Color("#f05454")
+			col_err.a = 0.65 + pulse_err * 0.32
+			_ring_mat.albedo_color = col_err
 		elif is_selected:
 			var pulse_sel: float = 0.5 + 0.5 * sin(t * 4.5)
-			var ring_s_sel: float = 1.05 + pulse_sel * 0.07
+			var ring_sel: float = 1.05 + pulse_sel * 0.07
 			_selection_ring.visible = true
-			_selection_ring.scale = Vector3(ring_s_sel, 0.14, ring_s_sel)
+			_selection_ring.scale = Vector3(ring_sel, 0.14, ring_sel)
 			var col_sel: Color = Color("#2a9df4")
 			col_sel.a = 0.88
 			_ring_mat.albedo_color = col_sel
+		elif runtime_status == "waiting":
+			var pulse_wait: float = 0.5 + 0.5 * sin(t * 4.0)
+			var ring_wait: float = 1.00 + pulse_wait * 0.08
+			_selection_ring.visible = true
+			_selection_ring.scale = Vector3(ring_wait, 0.14, ring_wait)
+			var col_wait: Color = Color("#e5a12c")
+			col_wait.a = 0.48 + pulse_wait * 0.28
+			_ring_mat.albedo_color = col_wait
 		elif is_hovered:
 			_selection_ring.visible = true
 			_selection_ring.scale = Vector3(1.0, 0.14, 1.0)
@@ -1049,84 +588,81 @@ func _update_visuals(delta: float) -> void:
 		else:
 			_selection_ring.visible = false
 
-	var is_seated: bool = (not _is_moving) and (state == "working" or state == "burnout") and (position.distance_to(seat_pos) < 0.45)
-
-	var target_rig_y: float = 0.0
+	var target_rig_y: float = -0.18
 	var target_rig_z: float = 0.0
 	var target_torso_x: float = 0.0
 	var target_torso_z: float = 0.0
 	var target_head_x: float = 0.0
 	var target_head_y: float = 0.0
 	var target_head_z: float = 0.0
-	var target_l_leg_x: float = 0.0
-	var target_r_leg_x: float = 0.0
-	var target_l_arm_x: float = 0.0
-	var target_r_arm_x: float = 0.0
+	var target_l_leg_x: float = -1.25
+	var target_r_leg_x: float = -1.25
+	var target_l_arm_x: float = -0.35
+	var target_r_arm_x: float = -0.35
 	var target_l_arm_z: float = 0.10
 	var target_r_arm_z: float = -0.10
 
-	if _is_moving:
-		var stride: float = sin(_walk_cycle)
-		target_rig_y = absf(stride) * 0.065
-		target_torso_x = 0.06
-		target_torso_z = stride * 0.04
-		target_l_leg_x = stride * 0.65
-		target_r_leg_x = -stride * 0.65
-		target_l_arm_x = -stride * 0.55
-		target_r_arm_x = stride * 0.55
-		target_l_arm_z = 0.12
-		target_r_arm_z = -0.12
-	elif state == "burnout":
-		var sigh: float = sin(t * 2.0 + _anim_phase)
-		target_rig_y = -0.20 if is_seated else -0.04
-		target_rig_z = 0.04 if is_seated else 0.0
-		target_torso_x = 0.36 + sigh * 0.03
-		target_head_x = 0.34 + sigh * 0.04
-		target_head_z = 0.14
-		target_l_leg_x = -1.22 if is_seated else 0.0
-		target_r_leg_x = -1.22 if is_seated else 0.0
-		target_l_arm_x = -0.22
-		target_r_arm_x = -0.22
-		target_l_arm_z = 0.18
-		target_r_arm_z = -0.18
-	elif state == "working" and is_seated:
-		var type_l: float = sin(t * 17.5 + _anim_phase) * 0.14
-		var type_r: float = -type_l
-		target_rig_y = -0.18
-		target_torso_x = 0.08 + sin(t * 2.6 + _anim_phase) * 0.015
-		target_head_x = 0.10 + sin(t * 1.9 + _anim_phase) * 0.025
-		target_head_y = sin(t * 1.2 + _anim_phase) * 0.08
-		target_l_leg_x = -1.25
-		target_r_leg_x = -1.25
-		target_l_arm_x = -1.12 + type_l
-		target_r_arm_x = -1.12 + type_r
-		target_l_arm_z = -0.14
-		target_r_arm_z = 0.14
-	elif state == "coffee":
-		var sip: float = 0.5 + 0.5 * sin(t * 2.6 + _anim_phase)
-		target_rig_y = sin(t * 2.2 + _anim_phase) * 0.015
-		target_torso_x = -0.02
-		target_head_x = -0.06 * sip
-		target_l_arm_x = -0.12
-		target_r_arm_x = -1.18 - sip * 0.34
-		target_l_arm_z = 0.12
-		target_r_arm_z = 0.14
-	elif state == "chatting":
-		var wave_l: float = sin(t * 6.5 + _anim_phase)
-		var wave_r: float = cos(t * 5.8 + _anim_phase)
-		target_rig_y = absf(sin(t * 4.5 + _anim_phase)) * 0.028
-		target_torso_x = 0.03
-		target_head_x = sin(t * 4.2 + _anim_phase) * 0.08
-		target_head_y = sin(t * 2.8 + _anim_phase) * 0.10
-		target_l_arm_x = -0.78 + wave_l * 0.28
-		target_r_arm_x = -0.88 + wave_r * 0.32
-		target_l_arm_z = 0.24
-		target_r_arm_z = -0.24
-	else:
-		# Calm standing idle
-		target_rig_y = sin(t * 2.4 + _anim_phase) * 0.012
-		target_l_arm_z = 0.10
-		target_r_arm_z = -0.10
+	match runtime_status:
+		"working":
+			var type_l: float = sin(t * 17.5 + _anim_phase) * 0.14
+			var type_r: float = -type_l
+			target_rig_y = -0.18
+			target_torso_x = 0.08 + sin(t * 2.6 + _anim_phase) * 0.015
+			target_head_x = 0.10 + sin(t * 1.9 + _anim_phase) * 0.025
+			target_head_y = sin(t * 1.2 + _anim_phase) * 0.08
+			target_l_arm_x = -1.12 + type_l
+			target_r_arm_x = -1.12 + type_r
+			target_l_arm_z = -0.14
+			target_r_arm_z = 0.14
+		"idle":
+			var breathe: float = sin(t * 1.8 + _anim_phase)
+			target_rig_y = -0.18 + breathe * 0.008
+			target_torso_x = -0.05 + breathe * 0.015
+			target_head_x = -0.02
+			target_head_y = sin(t * 0.7 + _anim_phase) * 0.14
+			target_l_arm_x = -0.28
+			target_r_arm_x = -0.28
+			target_l_arm_z = 0.14
+			target_r_arm_z = -0.14
+		"waiting":
+			var look_wave: float = sin(t * 2.2 + _anim_phase)
+			target_rig_y = -0.17
+			target_torso_x = 0.02
+			target_head_x = -0.08 + absf(look_wave) * 0.04
+			target_head_y = look_wave * 0.28
+			target_head_z = look_wave * 0.06
+			target_l_arm_x = -0.45
+			target_r_arm_x = -1.32 + sin(t * 3.4 + _anim_phase) * 0.10
+			target_l_arm_z = 0.12
+			target_r_arm_z = -0.22
+		"error":
+			var alert_wave: float = sin(t * 8.0 + _anim_phase)
+			target_rig_y = -0.19
+			target_rig_z = 0.03
+			target_torso_x = 0.28 + sin(t * 3.0 + _anim_phase) * 0.03
+			target_torso_z = alert_wave * 0.04
+			target_head_x = 0.24
+			target_head_y = alert_wave * 0.10
+			target_head_z = 0.12
+			target_l_arm_x = -0.70 + alert_wave * 0.06
+			target_r_arm_x = -0.70 - alert_wave * 0.06
+			target_l_arm_z = 0.20
+			target_r_arm_z = -0.20
+		"offline":
+			target_rig_y = -0.21
+			target_rig_z = 0.04
+			target_torso_x = 0.22
+			target_head_x = 0.36
+			target_head_y = 0.0
+			target_head_z = 0.04
+			target_l_arm_x = -0.15
+			target_r_arm_x = -0.15
+			target_l_arm_z = 0.08
+			target_r_arm_z = -0.08
+
+	if _command_feedback_timer > 0.0:
+		target_head_x += sin(t * 14.0) * 0.14
+		target_rig_y += 0.025
 
 	_rig.position.y = lerpf(_rig.position.y, target_rig_y, blend)
 	_rig.position.z = lerpf(_rig.position.z, target_rig_z, blend)
@@ -1146,10 +682,3 @@ func _update_visuals(delta: float) -> void:
 
 	_right_arm_pivot.rotation.x = lerpf(_right_arm_pivot.rotation.x, target_r_arm_x, blend)
 	_right_arm_pivot.rotation.z = lerpf(_right_arm_pivot.rotation.z, target_r_arm_z, blend)
-
-	if _coffee_mug != null:
-		var show_mug: bool = (state == "coffee")
-		_coffee_mug.visible = show_mug
-		if show_mug:
-			# Keep coffee mug upright as the right arm lifts to sip
-			_coffee_mug.rotation.x = -_right_arm_pivot.rotation.x

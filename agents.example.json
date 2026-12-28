@@ -5,12 +5,18 @@
       "name": "Orquestrador",
       "role": "Coordenação Geral",
       "sector": "lideranca",
+      "status": "working",
+      "current_task": "Coordenando prioridades e distribuindo tarefas",
+      "last_update": "agora",
       "shirt": "#3c4b68",
       "hair": "#2d241e",
       "skin": "#f0c6a5",
-      "working_now": true,
       "task_label": "PLANEJAMENTO",
       "friends": ["engenheiro", "operacoes"],
+      "recent_logs": [
+        "Sincronizado com o workspace",
+        "Prioridades da sprint distribuídas"
+      ],
       "lines": [
         "Prioridades alinhadas!",
         "Roadmap em dia",
@@ -22,12 +28,18 @@
       "name": "Engenheiro",
       "role": "Sistemas & Código",
       "sector": "engenharia",
+      "status": "working",
+      "current_task": "Implementando conector de tempo real",
+      "last_update": "agora",
       "shirt": "#2a9df4",
       "hair": "#1f242c",
       "skin": "#e4b38f",
-      "working_now": true,
       "task_label": "MÓDULO CORE",
       "friends": ["orquestrador", "pesquisador"],
+      "recent_logs": [
+        "Build validado sem erros",
+        "Escrevendo testes de integração"
+      ],
       "lines": [
         "Build verde!",
         "Testes passando",
@@ -39,12 +51,17 @@
       "name": "Redator",
       "role": "Conteúdo & Narrativa",
       "sector": "conteudo",
+      "status": "idle",
+      "current_task": "Aguardando próxima pauta editorial",
+      "last_update": "há 4 min",
       "shirt": "#e35d77",
       "hair": "#5c3226",
       "skin": "#f2c8a7",
-      "working_now": false,
       "task_label": "PAUTA EDITORIAL",
       "friends": ["crescimento", "orquestrador"],
+      "recent_logs": [
+        "Rascunho anterior finalizado"
+      ],
       "lines": [
         "Rascunho pronto!",
         "Texto direto",
@@ -56,12 +73,18 @@
       "name": "Crescimento",
       "role": "Aquisição & Métricas",
       "sector": "crescimento",
+      "status": "waiting",
+      "current_task": "Aguardando aprovação de campanha",
+      "last_update": "há 2 min",
       "shirt": "#25b884",
       "hair": "#3d2822",
       "skin": "#d89f79",
-      "working_now": false,
       "task_label": "FUNIL & DADOS",
       "friends": ["redator", "operacoes"],
+      "recent_logs": [
+        "Relatório de conversão pronto",
+        "Aguardando confirmação do gestor"
+      ],
       "lines": [
         "Conversão subindo!",
         "Experimento no ar",
@@ -73,12 +96,18 @@
       "name": "Operações",
       "role": "Rotinas & Fluxos",
       "sector": "operacoes",
+      "status": "error",
+      "current_task": "Falha ao sincronizar webhook externo",
+      "last_update": "há 1 min",
       "shirt": "#e09f34",
       "hair": "#4a3a2f",
       "skin": "#ecc09d",
-      "working_now": false,
       "task_label": "PROCESSOS",
       "friends": ["orquestrador", "crescimento"],
+      "recent_logs": [
+        "Erro HTTP 503 no endpoint de destino",
+        "Aguardando nova tentativa manual"
+      ],
       "lines": [
         "Rotina em dia!",
         "Checklist fechado",
@@ -90,12 +119,18 @@
       "name": "Pesquisador",
       "role": "Pesquisa & Protótipos",
       "sector": "lab",
+      "status": "offline",
+      "current_task": "Sessão encerrada",
+      "last_update": "há 18 min",
       "shirt": "#7c6ae6",
       "hair": "#635952",
       "skin": "#c98e68",
-      "working_now": false,
       "task_label": "PESQUISA LAB",
       "friends": ["engenheiro", "redator"],
+      "recent_logs": [
+        "Protótipo arquivado",
+        "Agente desconectado"
+      ],
       "lines": [
         "Descoberta nova!",
         "Hipótese validada",

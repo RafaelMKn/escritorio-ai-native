@@ -24,27 +24,23 @@ const GLASS_WALL_THICKNESS: float = 0.10
 const RAILING_HEIGHT: float = 1.04
 
 const ESPRESSO_STEAM_POS: Vector3 = Vector3(1.98, 1.46, -2.35)
-const COFFEE_BELL_CENTER: Vector3 = Vector3(1.30, 0.04, -2.00)
 const DEFAULT_CAFE_BOUNDS: Rect2 = Rect2(-3.8, -8.8, 7.0, 11.4)
 
 var _rooms: Array[Dictionary] = []
 var _agents: Array[Dictionary] = []
-var _active_desks: Dictionary = {}
+var _desk_states: Dictionary = {}
 var _highlighted_room: String = ""
 var _cafe_bounds: Rect2 = DEFAULT_CAFE_BOUNDS
 
 var _world_root: Node3D = null
-var _bell_root: Node3D = null
 var _room_highlights: Dictionary = {}
 var _room_highlight_border_mats: Dictionary = {}
 var _room_highlight_fill_mats: Dictionary = {}
 var _desk_screen_meshes: Dictionary = {}
 var _desk_glow_meshes: Dictionary = {}
-var _bell_rings: Array[Dictionary] = []
 var _anim_time: float = 0.0
 
 var _steam_particles: CPUParticles3D = null
-var _steam_burst: CPUParticles3D = null
 
 var _materials_ready: bool = false
 var _mat_terrace_stone: StandardMaterial3D = null
@@ -71,8 +67,12 @@ var _mat_silver_metal: StandardMaterial3D = null
 var _mat_monitor_back: StandardMaterial3D = null
 var _mat_monitor_bezel: StandardMaterial3D = null
 var _mat_screen_active: StandardMaterial3D = null
+var _mat_screen_waiting: StandardMaterial3D = null
+var _mat_screen_error: StandardMaterial3D = null
 var _mat_screen_standby: StandardMaterial3D = null
 var _mat_desk_glow_active: StandardMaterial3D = null
+var _mat_desk_glow_waiting: StandardMaterial3D = null
+var _mat_desk_glow_error: StandardMaterial3D = null
 var _mat_desk_glow_standby: StandardMaterial3D = null
 var _mat_chair_black: StandardMaterial3D = null
 var _mat_chair_mesh: StandardMaterial3D = null
@@ -113,7 +113,6 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_anim_time += delta
 	_update_highlight_pulse()
-	_update_bell_rings(delta)
 
 
 func setup(rooms_list: Array[Dictionary], agents_list: Array[Dictionary]) -> void:
@@ -129,17 +128,19 @@ func setup(rooms_list: Array[Dictionary], agents_list: Array[Dictionary]) -> voi
 			_cafe_bounds = copied_room["bounds"] as Rect2
 
 	_agents.clear()
+	_desk_states.clear()
 	for agent: Dictionary in agents_list:
-		_agents.append(agent.duplicate(true))
-
-	if _active_desks.is_empty():
-		for agent: Dictionary in _agents:
-			var aid: String = str(agent["id"])
-			var working_now: bool = bool(agent.get("working_now", false))
-			_active_desks[aid] = working_now
+		var copied_agent: Dictionary = agent.duplicate(true)
+		_agents.append(copied_agent)
+		var aid: String = str(copied_agent.get("id", ""))
+		if aid != "":
+			var raw_status: String = str(copied_agent.get("status", "")).strip_edges().to_lower()
+			if raw_status.is_empty():
+				raw_status = "working" if bool(copied_agent.get("working_now", false)) else "idle"
+			_desk_states[aid] = raw_status
 
 	_rebuild_world()
-	_apply_active_desks()
+	_apply_desk_states()
 	_apply_room_highlight()
 
 
@@ -148,21 +149,18 @@ func set_highlighted_room(room_id: String) -> void:
 	_apply_room_highlight()
 
 
+func set_desk_states(state_map: Dictionary) -> void:
+	_desk_states.clear()
+	for key: Variant in state_map.keys():
+		_desk_states[str(key)] = str(state_map[key]).strip_edges().to_lower()
+	_apply_desk_states()
+
+
 func set_active_desks(active_map: Dictionary) -> void:
-	_active_desks.clear()
+	var mapped: Dictionary = {}
 	for key: Variant in active_map.keys():
-		_active_desks[str(key)] = bool(active_map[key])
-	_apply_active_desks()
-
-
-func trigger_coffee_bell_effect() -> void:
-	_ensure_materials()
-	if _bell_root != null:
-		_spawn_bell_ring(0.0, 1.50, 1.00)
-		_spawn_bell_ring(0.18, 1.32, 0.72)
-	if _steam_burst != null:
-		_steam_burst.restart()
-		_steam_burst.emitting = true
+		mapped[str(key)] = "working" if bool(active_map[key]) else "idle"
+	set_desk_states(mapped)
 
 
 func get_cafe_bounds() -> Rect2:
@@ -171,28 +169,21 @@ func get_cafe_bounds() -> Rect2:
 
 func _rebuild_world() -> void:
 	if _world_root != null:
+		if _world_root.get_parent() == self:
+			remove_child(_world_root)
 		_world_root.queue_free()
 		_world_root = null
-	if _bell_root != null:
-		_bell_root.queue_free()
-		_bell_root = null
 
 	_room_highlights.clear()
 	_room_highlight_border_mats.clear()
 	_room_highlight_fill_mats.clear()
 	_desk_screen_meshes.clear()
 	_desk_glow_meshes.clear()
-	_bell_rings.clear()
 	_steam_particles = null
-	_steam_burst = null
 
 	_world_root = Node3D.new()
 	_world_root.name = "OfficeWorldRoot"
 	add_child(_world_root)
-
-	_bell_root = Node3D.new()
-	_bell_root.name = "CoffeeBellEffects"
-	add_child(_bell_root)
 
 	_build_outer_balcony_terrace(_world_root)
 	_build_hardwood_floor(_world_root)
@@ -1225,108 +1216,6 @@ func _build_espresso_steam(parent: Node3D) -> void:
 	_steam_particles.emitting = true
 	parent.add_child(_steam_particles)
 
-	var burst_grad: Gradient = Gradient.new()
-	burst_grad.offsets = PackedFloat32Array([0.0, 0.18, 0.70, 1.0])
-	burst_grad.colors = PackedColorArray([
-		Color(1.0, 0.96, 0.82, 0.0),
-		Color(1.0, 0.97, 0.86, 0.78),
-		Color(1.0, 0.98, 0.94, 0.32),
-		Color(1.0, 1.0, 1.0, 0.0),
-	])
-
-	_steam_burst = CPUParticles3D.new()
-	_steam_burst.name = "CoffeeBellSteamBurst3D"
-	_steam_burst.position = ESPRESSO_STEAM_POS
-	_steam_burst.mesh = steam_quad
-	_steam_burst.one_shot = true
-	_steam_burst.explosiveness = 0.82
-	_steam_burst.amount = 26
-	_steam_burst.lifetime = 1.65
-	_steam_burst.randomness = 0.32
-	_steam_burst.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	_steam_burst.emission_sphere_radius = 0.20
-	_steam_burst.direction = Vector3(0.0, 1.0, 0.0)
-	_steam_burst.spread = 55.0
-	_steam_burst.gravity = Vector3(0.0, 0.35, 0.0)
-	_steam_burst.initial_velocity_min = 0.48
-	_steam_burst.initial_velocity_max = 1.15
-	_steam_burst.scale_amount_min = 0.85
-	_steam_burst.scale_amount_max = 1.65
-	_steam_burst.scale_amount_curve = scale_curve
-	_steam_burst.color_ramp = burst_grad
-	_steam_burst.emitting = false
-	parent.add_child(_steam_burst)
-
-
-func _spawn_bell_ring(delay: float, duration: float, peak_alpha: float) -> void:
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 0.86
-	torus.outer_radius = 1.00
-	torus.rings = 32
-	torus.ring_segments = 12
-
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.0, 0.84, 0.28, 0.0)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.82, 0.24)
-	mat.emission_energy_multiplier = 1.85
-
-	var ring_mesh: MeshInstance3D = MeshInstance3D.new()
-	ring_mesh.mesh = torus
-	ring_mesh.material_override = mat
-	ring_mesh.position = COFFEE_BELL_CENTER
-	ring_mesh.scale = Vector3(0.25, 0.14, 0.25)
-	ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ring_mesh.visible = (delay <= 0.0)
-	_bell_root.add_child(ring_mesh)
-
-	_bell_rings.append({
-		"node": ring_mesh,
-		"mat": mat,
-		"age": -delay,
-		"duration": duration,
-		"peak_alpha": peak_alpha,
-	})
-
-
-func _update_bell_rings(delta: float) -> void:
-	if _bell_rings.is_empty():
-		return
-	var remaining: Array[Dictionary] = []
-	for entry: Dictionary in _bell_rings:
-		var age: float = float(entry["age"]) + delta
-		var duration: float = float(entry["duration"])
-		var ring_node: MeshInstance3D = entry["node"] as MeshInstance3D
-		var mat: StandardMaterial3D = entry["mat"] as StandardMaterial3D
-		var peak_alpha: float = float(entry["peak_alpha"])
-
-		if age < 0.0:
-			entry["age"] = age
-			remaining.append(entry)
-			continue
-
-		if age >= duration:
-			if is_instance_valid(ring_node):
-				ring_node.queue_free()
-			continue
-
-		entry["age"] = age
-		if is_instance_valid(ring_node):
-			ring_node.visible = true
-			var t: float = clampf(age / duration, 0.0, 1.0)
-			var ease_out: float = 1.0 - pow(1.0 - t, 2.6)
-			var radius_scale: float = lerpf(0.28, 3.65, ease_out)
-			ring_node.scale = Vector3(radius_scale, 0.14, radius_scale)
-			var fade_in: float = clampf(t / 0.12, 0.0, 1.0)
-			var fade_out: float = pow(1.0 - t, 1.65)
-			var alpha: float = peak_alpha * fade_in * fade_out
-			mat.albedo_color = Color(1.0, 0.84, 0.28, alpha)
-		remaining.append(entry)
-
-	_bell_rings = remaining
-
 
 func _apply_room_highlight() -> void:
 	for key: Variant in _room_highlights.keys():
@@ -1348,20 +1237,31 @@ func _update_highlight_pulse() -> void:
 	fill_mat.albedo_color = Color(fcol.r, fcol.g, fcol.b, lerpf(0.06, 0.12, pulse))
 
 
-func _apply_active_desks() -> void:
+func _apply_desk_states() -> void:
 	for key: Variant in _desk_screen_meshes.keys():
 		var aid: String = str(key)
-		var is_active: bool = bool(_active_desks.get(aid, false))
-		var target_mat: StandardMaterial3D = _mat_screen_active if is_active else _mat_screen_standby
+		var state: String = str(_desk_states.get(aid, "idle")).strip_edges().to_lower()
+		var target_screen_mat: StandardMaterial3D = _mat_screen_standby
+		var target_glow_mat: StandardMaterial3D = _mat_desk_glow_standby
+		if state == "working":
+			target_screen_mat = _mat_screen_active
+			target_glow_mat = _mat_desk_glow_active
+		elif state == "waiting":
+			target_screen_mat = _mat_screen_waiting
+			target_glow_mat = _mat_desk_glow_waiting
+		elif state == "error":
+			target_screen_mat = _mat_screen_error
+			target_glow_mat = _mat_desk_glow_error
+
 		var screens: Array = _desk_screen_meshes[aid] as Array
 		for scr_var: Variant in screens:
 			var scr: MeshInstance3D = scr_var as MeshInstance3D
 			if is_instance_valid(scr):
-				scr.material_override = target_mat
+				scr.material_override = target_screen_mat
 		if _desk_glow_meshes.has(aid):
 			var glow: MeshInstance3D = _desk_glow_meshes[aid] as MeshInstance3D
 			if is_instance_valid(glow):
-				glow.material_override = _mat_desk_glow_active if is_active else _mat_desk_glow_standby
+				glow.material_override = target_glow_mat
 
 
 # ==============================================================================
@@ -1527,7 +1427,7 @@ func _ensure_materials() -> void:
 	_mat_chair_black = _make_standard_mat(Color("#22262e"), 0.72, 0.04)
 	_mat_chair_mesh = _make_standard_mat(Color("#2c313b"), 0.86, 0.02)
 
-	var active_tex: ImageTexture = _create_monitor_screen_texture(true)
+	var active_tex: ImageTexture = _create_monitor_screen_texture("working")
 	_mat_screen_active = StandardMaterial3D.new()
 	_mat_screen_active.albedo_texture = active_tex
 	_mat_screen_active.emission_enabled = true
@@ -1536,7 +1436,25 @@ func _ensure_materials() -> void:
 	_mat_screen_active.roughness = 0.18
 	_mat_screen_active.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 
-	var standby_tex: ImageTexture = _create_monitor_screen_texture(false)
+	var waiting_tex: ImageTexture = _create_monitor_screen_texture("waiting")
+	_mat_screen_waiting = StandardMaterial3D.new()
+	_mat_screen_waiting.albedo_texture = waiting_tex
+	_mat_screen_waiting.emission_enabled = true
+	_mat_screen_waiting.emission_texture = waiting_tex
+	_mat_screen_waiting.emission_energy_multiplier = 1.25
+	_mat_screen_waiting.roughness = 0.20
+	_mat_screen_waiting.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+
+	var error_tex: ImageTexture = _create_monitor_screen_texture("error")
+	_mat_screen_error = StandardMaterial3D.new()
+	_mat_screen_error.albedo_texture = error_tex
+	_mat_screen_error.emission_enabled = true
+	_mat_screen_error.emission_texture = error_tex
+	_mat_screen_error.emission_energy_multiplier = 1.40
+	_mat_screen_error.roughness = 0.20
+	_mat_screen_error.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+
+	var standby_tex: ImageTexture = _create_monitor_screen_texture("idle")
 	_mat_screen_standby = StandardMaterial3D.new()
 	_mat_screen_standby.albedo_texture = standby_tex
 	_mat_screen_standby.emission_enabled = true
@@ -1552,6 +1470,22 @@ func _ensure_materials() -> void:
 	_mat_desk_glow_active.emission_enabled = true
 	_mat_desk_glow_active.emission = Color(0.26, 0.88, 0.96)
 	_mat_desk_glow_active.emission_energy_multiplier = 1.25
+
+	_mat_desk_glow_waiting = StandardMaterial3D.new()
+	_mat_desk_glow_waiting.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_desk_glow_waiting.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_desk_glow_waiting.albedo_color = Color(0.95, 0.68, 0.20, 0.36)
+	_mat_desk_glow_waiting.emission_enabled = true
+	_mat_desk_glow_waiting.emission = Color(0.96, 0.68, 0.22)
+	_mat_desk_glow_waiting.emission_energy_multiplier = 1.20
+
+	_mat_desk_glow_error = StandardMaterial3D.new()
+	_mat_desk_glow_error.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_desk_glow_error.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_desk_glow_error.albedo_color = Color(0.94, 0.28, 0.36, 0.42)
+	_mat_desk_glow_error.emission_enabled = true
+	_mat_desk_glow_error.emission = Color(0.96, 0.26, 0.34)
+	_mat_desk_glow_error.emission_energy_multiplier = 1.35
 
 	_mat_desk_glow_standby = StandardMaterial3D.new()
 	_mat_desk_glow_standby.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1925,17 +1859,50 @@ func _create_vending_front_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-func _create_monitor_screen_texture(active: bool) -> ImageTexture:
+func _create_monitor_screen_texture(state: String) -> ImageTexture:
 	var w: int = 96
 	var h: int = 64
 	var img: Image = Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
 
-	if not active:
+	if state == "waiting":
+		# Warm amber attention dashboard
+		_fill_img_rect(img, 0, 0, w, h, Color("#241b0d"))
+		_fill_img_rect(img, 0, 0, w, 7, Color("#4a3414"))
+		_fill_img_rect(img, 4, 2, 3, 3, Color("#ffd166"))
+		_fill_img_rect(img, 9, 2, 3, 3, Color("#f5a623"))
+		_fill_img_rect(img, 0, 7, 18, h - 7, Color("#2f2210"))
+		for i: int in range(5):
+			_fill_img_rect(img, 3, 12 + i * 8, 11, 3, Color("#e5a12c"))
+		for r: int in range(5):
+			var lw: int = 28 + ((r * 11) % 30)
+			_fill_img_rect(img, 24, 14 + r * 8, lw, 3, Color("#ffd166") if (r % 2 == 0) else Color("#f2a93b"))
+		_fill_img_rect(img, 68, 22, 18, 18, Color("#f5b841"))
+		_fill_img_rect(img, 75, 25, 4, 8, Color("#241b0d"))
+		_fill_img_rect(img, 75, 35, 4, 3, Color("#241b0d"))
+		return ImageTexture.create_from_image(img)
+
+	if state == "error":
+		# High-visibility red alert dashboard
+		_fill_img_rect(img, 0, 0, w, h, Color("#291015"))
+		_fill_img_rect(img, 0, 0, w, 7, Color("#5c1b24"))
+		_fill_img_rect(img, 4, 2, 3, 3, Color("#ff5c6c"))
+		_fill_img_rect(img, 9, 2, 3, 3, Color("#ff858f"))
+		_fill_img_rect(img, 0, 7, 18, h - 7, Color("#36141b"))
+		for i: int in range(5):
+			_fill_img_rect(img, 3, 12 + i * 8, 11, 3, Color("#e85a68"))
+		for r: int in range(5):
+			var lw: int = 26 + ((r * 13) % 32)
+			_fill_img_rect(img, 24, 14 + r * 8, lw, 3, Color("#ff6b78") if (r % 2 == 0) else Color("#ff9aa2"))
+		_fill_img_rect(img, 68, 22, 18, 18, Color("#ff5263"))
+		_fill_img_rect(img, 71, 29, 12, 4, Color("#291015"))
+		return ImageTexture.create_from_image(img)
+
+	if state != "working":
 		_fill_img_rect(img, 0, 0, w, h, Color("#171e29"))
 		_fill_img_rect(img, 42, 28, 12, 8, Color("#232e3f"))
 		return ImageTexture.create_from_image(img)
 
-	# Vibrant sunlit tech IDE / analytics dashboard screen
+	# Vibrant tech IDE / telemetry dashboard screen (working)
 	_fill_img_rect(img, 0, 0, w, h, Color("#0f2036"))
 	# Top title bar
 	_fill_img_rect(img, 0, 0, w, 7, Color("#173354"))

@@ -1,19 +1,13 @@
 class_name OfficeData
 extends RefCounted
 
-# 3D isometric open-plan startup office: X in [-12, +12], Z in [-9, +9]
+# 3D isometric open-plan AI native office: X in [-12, +12], Z in [-9, +9]
 const FLOOR_HALF_W: float = 12.0
 const FLOOR_HALF_D: float = 9.0
 const MAIN_HALL_Z: float = -0.35
 const FRONT_HALL_Z: float = 3.15
 const LEFT_AISLE_X: float = -4.25
 const RIGHT_AISLE_X: float = 3.45
-
-const GOAL_DELIVERIES: int = 18
-const MAX_BURNOUTS: int = 3
-const WORKDAY_START_MIN: float = 540.0 # 09:00
-const WORKDAY_END_MIN: float = 1080.0 # 18:00
-const WORKDAY_DURATION_SEC: float = 210.0
 
 const WORK_SECTORS: Array[String] = [
 	"lideranca",
@@ -53,8 +47,8 @@ const DEFAULT_SKIN_PALETTE: Array[String] = [
 
 const DEFAULT_LINES: Array[String] = [
 	"Tudo em ordem!",
-	"Avançando na entrega",
-	"Bora alinhar!",
+	"Avançando na tarefa",
+	"Pronto para o próximo passo",
 ]
 
 static func get_rooms() -> Array[Dictionary]:
@@ -137,7 +131,7 @@ static func get_coffee_spots() -> Array[Vector3]:
 		Vector3(0.45, 0.0, -3.25), # Lime vending machine front
 		Vector3(-2.15, 0.0, -1.20), # Beside black sofas
 		Vector3(-0.15, 0.0, 0.85), # Front of sofa
-		Vector3(-1.35, 0.0, -3.45), # Planter / coffee chat spot
+		Vector3(-1.35, 0.0, -3.45), # Planter / lounge spot
 		Vector3(-2.15, 0.0, -5.85), # Chill TV beanbag spot 1
 		Vector3(-0.85, 0.0, -5.85), # Chill TV beanbag spot 2
 	]
@@ -183,34 +177,7 @@ static func get_desk_slots() -> Dictionary:
 		],
 	}
 
-static func get_agents() -> Array[Dictionary]:
-	return load_agents()
-
-static func load_agents() -> Array[Dictionary]:
-	var candidate_paths: Array[String] = _get_agent_source_paths()
-	for path: String in candidate_paths:
-		if path.is_empty() or not FileAccess.file_exists(path):
-			continue
-		var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-		if file == null:
-			continue
-		var raw_text: String = file.get_as_text()
-		file.close()
-		var parsed: Variant = JSON.parse_string(raw_text)
-		var raw_list: Array = []
-		if parsed is Array:
-			raw_list = parsed as Array
-		elif parsed is Dictionary:
-			var parsed_dict: Dictionary = parsed as Dictionary
-			var nested: Variant = parsed_dict.get("agents", [])
-			if nested is Array:
-				raw_list = nested as Array
-		else:
-			continue
-		return _normalize_agents(raw_list)
-	return []
-
-static func _get_agent_source_paths() -> Array[String]:
+static func get_agent_config_candidates() -> Array[String]:
 	var paths: Array[String] = []
 	var env_path: String = OS.get_environment("OPENBOT_AGENTS_PATH").strip_edges()
 	if not env_path.is_empty():
@@ -222,6 +189,37 @@ static func _get_agent_source_paths() -> Array[String]:
 	if not home_dir.is_empty():
 		paths.append(home_dir.path_join("OpenBot/Shared/office-agents.json"))
 	return paths
+
+static func load_agents_from_path(path: String) -> Array[Dictionary]:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return []
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return []
+	var raw_text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(raw_text)
+	var raw_list: Array = []
+	if parsed is Array:
+		raw_list = parsed as Array
+	elif parsed is Dictionary:
+		var parsed_dict: Dictionary = parsed as Dictionary
+		var nested: Variant = parsed_dict.get("agents", [])
+		if nested is Array:
+			raw_list = nested as Array
+	else:
+		return []
+	return _normalize_agents(raw_list)
+
+static func get_agents() -> Array[Dictionary]:
+	return load_agents()
+
+static func load_agents() -> Array[Dictionary]:
+	var candidate_paths: Array[String] = get_agent_config_candidates()
+	for path: String in candidate_paths:
+		if not path.is_empty() and FileAccess.file_exists(path):
+			return load_agents_from_path(path)
+	return []
 
 static func _normalize_agents(raw_list: Array) -> Array[Dictionary]:
 	var desk_slots: Dictionary = get_desk_slots()
@@ -267,6 +265,22 @@ static func _normalize_agents(raw_list: Array) -> Array[Dictionary]:
 		if task_label.is_empty():
 			task_label = "TAREFA"
 
+		var current_task: String = str(raw.get("current_task", "")).strip_edges()
+		if current_task.is_empty():
+			current_task = task_label
+
+		var raw_status: String = str(raw.get("status", "")).strip_edges().to_lower()
+		var working_flag: bool = bool(raw.get("working_now", false))
+		var status_str: String = AgentProvider.normalize_status(raw_status, working_flag)
+
+		var last_update: String = str(raw.get("last_update", "")).strip_edges()
+		if last_update.is_empty():
+			last_update = "agora"
+
+		var provider_str: String = str(raw.get("provider", "openbot_local")).strip_edges()
+		if provider_str.is_empty():
+			provider_str = "openbot_local"
+
 		var sector_idx: int = maxi(0, WORK_SECTORS.find(final_sector))
 		var default_shirt: Color = Color(DEFAULT_SHIRT_PALETTE[sector_idx % DEFAULT_SHIRT_PALETTE.size()])
 		var default_hair: Color = Color(DEFAULT_HAIR_PALETTE[idx % DEFAULT_HAIR_PALETTE.size()])
@@ -295,6 +309,14 @@ static func _normalize_agents(raw_list: Array) -> Array[Dictionary]:
 			for default_line: String in DEFAULT_LINES:
 				lines.append(default_line)
 
+		var recent_logs: Array[String] = []
+		var raw_logs: Variant = raw.get("recent_logs", [])
+		if raw_logs is Array:
+			for log_item: Variant in raw_logs as Array:
+				var log_str: String = str(log_item).strip_edges()
+				if not log_str.is_empty():
+					recent_logs.append(log_str)
+
 		normalized.append({
 			"id": final_id,
 			"name": display_name,
@@ -304,7 +326,12 @@ static func _normalize_agents(raw_list: Array) -> Array[Dictionary]:
 			"shirt": shirt_color,
 			"hair": hair_color,
 			"skin": skin_color,
-			"working_now": bool(raw.get("working_now", false)),
+			"working_now": status_str == "working",
+			"status": status_str,
+			"current_task": current_task,
+			"last_update": last_update,
+			"provider": provider_str,
+			"recent_logs": recent_logs,
 			"friends": friends,
 			"task_label": task_label,
 			"lines": lines,
