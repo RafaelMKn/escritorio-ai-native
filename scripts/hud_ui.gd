@@ -2,6 +2,7 @@ class_name HudUI
 extends CanvasLayer
 
 signal sync_requested()
+signal connect_openbot_requested()
 signal demo_mode_toggled(enabled: bool)
 signal command_submitted(agent_id: String, command_text: String)
 signal agent_selected_from_ui(agent_id: String)
@@ -71,6 +72,7 @@ var _conn_dot_style: StyleBoxFlat
 var _conn_label: Label
 var _active_count_label: Label
 var _clock_label: Label
+var _connect_btn: Button
 var _sync_btn: Button
 var _demo_btn: Button
 
@@ -91,6 +93,7 @@ var _empty_card: PanelContainer
 var _empty_title_label: Label
 var _empty_desc_label: Label
 var _empty_path_label: Label
+var _empty_connect_btn: Button
 var _empty_demo_btn: Button
 
 # Section 4: Selected Agent Inspector Card (bottom-right above camera dock)
@@ -975,6 +978,11 @@ func _build_control_bar() -> void:
 	_clock_label = _make_label("--:--", 13, COLOR_TEXT_LIGHT_MUTED, true)
 	_top_right_row.add_child(_clock_label)
 
+	_connect_btn = _make_button("Conectar OpenBot", 12, true)
+	_apply_button_theme(_connect_btn, COLOR_EMERALD, COLOR_EMERALD_HOVER, COLOR_EMERALD_PRESSED, Color.WHITE, 8, 12, 5, COLOR_EMERALD_HOVER, false)
+	_connect_btn.pressed.connect(func() -> void: connect_openbot_requested.emit())
+	_top_right_row.add_child(_connect_btn)
+
 	_sync_btn = _make_button("Sincronizar", 12, true)
 	_apply_button_theme(_sync_btn, COLOR_CHARCOAL_BTN, COLOR_CHARCOAL_BTN_HOVER, COLOR_CHARCOAL_BTN_PRESSED, COLOR_TEXT_LIGHT, 8, 12, 5, COLOR_CHARCOAL_BORDER, false)
 	_sync_btn.pressed.connect(func() -> void: sync_requested.emit())
@@ -1125,9 +1133,15 @@ func _build_empty_state_banner() -> void:
 	actions_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(actions_row)
 
+	_empty_connect_btn = _make_button("Conectar OpenBot", 13, true)
+	_empty_connect_btn.custom_minimum_size = Vector2(170.0, 36.0)
+	_apply_button_theme(_empty_connect_btn, COLOR_EMERALD, COLOR_EMERALD_HOVER, COLOR_EMERALD_PRESSED, Color.WHITE, 10, 16, 7, Color.TRANSPARENT, true)
+	_empty_connect_btn.pressed.connect(func() -> void: connect_openbot_requested.emit())
+	actions_row.add_child(_empty_connect_btn)
+
 	_empty_demo_btn = _make_button("Ativar Modo Exemplo", 13, true)
 	_empty_demo_btn.custom_minimum_size = Vector2(184.0, 36.0)
-	_apply_button_theme(_empty_demo_btn, COLOR_EMERALD, COLOR_EMERALD_HOVER, COLOR_EMERALD_PRESSED, Color.WHITE, 10, 16, 7, Color.TRANSPARENT, true)
+	_apply_button_theme(_empty_demo_btn, COLOR_BLUE, COLOR_BLUE_HOVER, COLOR_BLUE_PRESSED, Color.WHITE, 10, 16, 7, Color.TRANSPARENT, true)
 	_empty_demo_btn.pressed.connect(func() -> void: demo_mode_toggled.emit(true))
 	actions_row.add_child(_empty_demo_btn)
 
@@ -1427,6 +1441,7 @@ func _apply_responsive_layout() -> void:
 	_conn_label.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
 	_active_count_label.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
 	_clock_label.add_theme_font_size_override("font_size", int(roundf(13.0 * ub)))
+	_connect_btn.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
 	_sync_btn.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
 	_demo_btn.add_theme_font_size_override("font_size", int(roundf(12.0 * ub)))
 	_refresh_demo_button_style()

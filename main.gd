@@ -149,6 +149,7 @@ func _add_key_action(action_name: String, keys: Array[Key]) -> void:
 
 func _connect_hud_signals() -> void:
 	_hud.sync_requested.connect(_sync_from_provider)
+	_hud.connect_openbot_requested.connect(_on_connect_openbot_requested)
 	_hud.demo_mode_toggled.connect(_on_demo_mode_toggled)
 	_hud.command_submitted.connect(_on_command_submitted)
 	_hud.agent_selected_from_ui.connect(_on_agent_selected_from_ui)
@@ -367,6 +368,18 @@ func _update_agent_badges() -> void:
 			"priority": prio,
 		})
 	_hud.update_agent_badges(badges)
+
+
+func _on_connect_openbot_requested() -> void:
+	if _provider == null:
+		return
+	_sfx.play_click()
+	var res: Dictionary = _provider.connect_local_runtime()
+	var ok: bool = bool(res.get("ok", false))
+	_poll_accum = 0.0
+	_sync_from_provider(false)
+	var msg: String = str(res.get("message", "OpenBot conectado." if ok else "OpenBot local não encontrado."))
+	_hud.show_toast(msg, not ok)
 
 
 func _on_demo_mode_toggled(enabled: bool) -> void:
