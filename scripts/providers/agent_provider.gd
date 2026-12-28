@@ -40,6 +40,13 @@ func send_command(_agent_id: String, _command_text: String) -> Dictionary:
 	}
 
 
+func connect_local_runtime() -> Dictionary:
+	return {
+		"ok": false,
+		"message": "Provider atual não suporta conexão automática local.",
+	}
+
+
 func set_demo_mode(enabled: bool) -> void:
 	_demo_mode = enabled
 

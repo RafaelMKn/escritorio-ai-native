@@ -1,17 +1,19 @@
 class_name OpenBotLocalProvider
 extends AgentProvider
 
-## Local file-based connector for OpenBot (and generic JSON rosters).
-## Reads agents from OPENBOT_AGENTS_PATH, user://agents.json, or ~/OpenBot/Shared/office-agents.json
-## and dispatches manager commands to office-commands.jsonl in the same directory.
+## Local connector for OpenBot (and generic JSON rosters).
+## Supports instant auto-discovery of local OpenBot installations via openbot_bridge.py sync
+## and reads agents from OPENBOT_AGENTS_PATH, user://agents.json, or ~/OpenBot/Shared/office-agents.json.
 
 const DEMO_PATH: String = "res://agents.example.json"
+const BRIDGE_RES_PATH: String = "res://scripts/bridge/openbot_bridge.py"
 
 var _last_source: String = ""
 var _last_connected: bool = false
 var _last_message: String = "Aguardando conexão com OpenBot local"
 var _last_sync_unix: int = 0
 var _command_seq: int = 0
+var _auto_bridge_enabled: bool = false
 
 
 func get_provider_id() -> String:
@@ -33,13 +35,33 @@ func get_connection_status() -> Dictionary:
 	}
 
 
+func detect_local_openbot() -> bool:
+	return not _find_local_openbot_db().is_empty()
+
+
+func connect_local_runtime() -> Dictionary:
+	_demo_mode = false
+	var sync_res: Dictionary = _run_bridge_sync()
+	if bool(sync_res.get("ok", false)):
+		_auto_bridge_enabled = true
+	return sync_res
+
+
 func fetch_agents() -> Array[Dictionary]:
 	_last_sync_unix = int(Time.get_unix_time_from_system())
+
+	if not _demo_mode:
+		var has_local_db: bool = detect_local_openbot()
+		if has_local_db and (_auto_bridge_enabled or _resolve_source_path().is_empty()):
+			var res: Dictionary = _run_bridge_sync()
+			if bool(res.get("ok", false)):
+				_auto_bridge_enabled = true
+
 	var source_path: String = _resolve_source_path()
 	if source_path.is_empty():
 		_last_connected = false
 		_last_source = ""
-		_last_message = "Nenhum arquivo de agentes encontrado. Conecte seu OpenBot ou ative o Modo Exemplo."
+		_last_message = "OpenBot local não conectado. Clique em Conectar OpenBot ou ative o Modo Exemplo."
 		return []
 
 	var parsed: Array[Dictionary] = _load_from_json(source_path)
@@ -48,7 +70,7 @@ func fetch_agents() -> Array[Dictionary]:
 	if _demo_mode:
 		_last_message = "Preview ativo (%d agentes de exemplo)" % parsed.size()
 	else:
-		_last_message = "Conectado (%d agentes sincronizados)" % parsed.size()
+		_last_message = "Conectado ao OpenBot (%d agentes sincronizados)" % parsed.size()
 	return parsed
 
 
@@ -108,6 +130,60 @@ func send_command(agent_id: String, command_text: String) -> Dictionary:
 		"message": "Comando enviado para a fila do OpenBot (%s)." % cmd_id,
 		"command_id": cmd_id,
 	}
+
+
+func _run_bridge_sync() -> Dictionary:
+	var bridge_path: String = ProjectSettings.globalize_path(BRIDGE_RES_PATH)
+	if not FileAccess.file_exists(bridge_path):
+		return {
+			"ok": false,
+			"message": "Bridge local não encontrado em %s." % BRIDGE_RES_PATH,
+		}
+
+	var python_bin: String = "python" if OS.get_name() == "Windows" else "python3"
+	var output: Array = []
+	var exit_code: int = OS.execute(python_bin, [bridge_path, "sync"], output, true)
+	var out_text: String = "\n".join(output).strip_edges()
+	if exit_code == 0:
+		return {
+			"ok": true,
+			"message": "OpenBot local conectado e sincronizado!",
+		}
+	return {
+		"ok": false,
+		"message": out_text if not out_text.is_empty() else "Não foi possível sincronizar o OpenBot local.",
+	}
+
+
+func _find_local_openbot_db() -> String:
+	var env_cfg: String = OS.get_environment("OPENBOT_CONFIG_DIR").strip_edges()
+	if not env_cfg.is_empty():
+		var custom_db: String = env_cfg.path_join("openbot.db")
+		if FileAccess.file_exists(custom_db):
+			return custom_db
+
+	var os_name: String = OS.get_name()
+	var candidates: Array[String] = []
+	if os_name == "macOS":
+		var home_mac: String = OS.get_environment("HOME").strip_edges()
+		if not home_mac.is_empty():
+			candidates.append(home_mac.path_join("Library/Application Support/OpenBot/openbot.db"))
+	elif os_name == "Windows":
+		var appdata: String = OS.get_environment("APPDATA").strip_edges()
+		if not appdata.is_empty():
+			candidates.append(appdata.path_join("OpenBot/openbot.db"))
+	else:
+		var xdg: String = OS.get_environment("XDG_CONFIG_HOME").strip_edges()
+		if not xdg.is_empty():
+			candidates.append(xdg.path_join("OpenBot/openbot.db"))
+		var home_lin: String = OS.get_environment("HOME").strip_edges()
+		if not home_lin.is_empty():
+			candidates.append(home_lin.path_join(".config/OpenBot/openbot.db"))
+
+	for path: String in candidates:
+		if FileAccess.file_exists(path):
+			return path
+	return ""
 
 
 func _resolve_source_path() -> String:

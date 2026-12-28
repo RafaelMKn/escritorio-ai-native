@@ -12,18 +12,30 @@ Ao sincronizar, o `OpenBotLocalProvider` procura o arquivo JSON de agentes nesta
 
 Se nenhum arquivo existir, a interface exibe um aviso não-bloqueante com opção de ativar o **Modo Exemplo** (`agents.example.json`).
 
+## Conexão instantânea (1 clique ou automática)
+
+Se o OpenBot estiver instalado na sua máquina (`~/.config/OpenBot/openbot.db` no Linux, `~/Library/Application Support/OpenBot/openbot.db` no macOS ou `%APPDATA%\OpenBot\openbot.db` no Windows), o **Escritório AI Native** detecta automaticamente ao abrir e também oferece o botão **Conectar OpenBot** na barra superior.
+
+A sincronização lê o banco local em modo estritamente **somente leitura** (`mode=ro`), mapeia seus agentes, seções e estados reais (`working`, `waiting`, `error`, `idle`) para `~/OpenBot/Shared/office-agents.json` e mantém tudo atualizado a cada ciclo.
+
 ## Ponte local (`scripts/bridge/openbot_bridge.py`)
 
-O repositório inclui um utilitário em Python 3 puro (zero dependências externas) para inicializar o arquivo de roster, consultar status e acompanhar comandos enviados pela interface 3D:
+O repositório inclui um utilitário em Python 3 puro (zero dependências externas) para sincronizar direto do OpenBot local, inicializar um modelo de exemplo ou acompanhar comandos enviados pela interface 3D:
 
 ```bash
-# 1. Criar ~/OpenBot/Shared/office-agents.json a partir do modelo
+# Conectar e sincronizar instantaneamente do OpenBot local (somente leitura)
+python3 scripts/bridge/openbot_bridge.py sync
+
+# Opcional: manter sincronização contínua em terminal
+python3 scripts/bridge/openbot_bridge.py sync --watch
+
+# Alternativa sem OpenBot instalado: criar roster a partir do exemplo
 python3 scripts/bridge/openbot_bridge.py init
 
-# 2. Ver agentes sincronizados e quantidade de comandos na fila
+# Ver agentes sincronizados e quantidade de comandos na fila
 python3 scripts/bridge/openbot_bridge.py status
 
-# 3. Acompanhar comandos despachados pelo inspetor 3D
+# Acompanhar comandos despachados pelo inspetor 3D
 python3 scripts/bridge/openbot_bridge.py tail
 ```
 
